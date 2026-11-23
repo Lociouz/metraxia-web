@@ -1,0 +1,61 @@
+import React from 'react';
+import { Icon, Link } from '../ui.jsx';
+import { CHECK_COUNT } from '../checks.js';
+
+const STEPS = [
+  ['doc', 'Write your mandate', 'Say your rules in plain English. Metraxia shows them back as structured rules, and nothing is active until you confirm.'],
+  ['sparkle', 'Agent proposes', 'It researches the market, proposes trades with a reason, and rebalances on your schedule.'],
+  ['shieldCheck', 'Engine checks', `Plain code, not the AI model, runs ${CHECK_COUNT} checks. Block always wins, and it fails closed.`],
+  ['doc', 'Signed receipt', 'Approved trades run through your smart account. Every decision gets a signed record you can verify.'],
+];
+const CHECKS = [
+  ['check', 'Real tokens only', 'Trades only use token addresses you allowed'],
+  ['percent', 'Multiplier-aware caps', 'Position limits stay true after splits and dividends'],
+  ['clock', 'Corporate actions', 'Paused while a split or dividend is in progress'],
+  ['gauge', 'Fresh prices', 'Stale reference prices are caught, even off-hours'],
+  ['candles', 'Price gap', 'Blocks trades when market and reference prices drift apart'],
+  ['drop', 'Pool depth', 'Order size is checked against liquidity and slippage'],
+];
+const CONTROL = [
+  ['pulse', 'Your signature on big trades', 'Over-limit trades wait for you, tied to that exact trade'],
+  ['x', 'The agent cannot approve itself', 'It can propose, but never sign or release a trade'],
+  ['clock', 'Silence means no', 'An approval nobody answers expires as a block'],
+  ['power', 'One tap kill switch', 'Halt all trading at any time'],
+];
+
+export default function HowItWorks() {
+  return (
+    <>
+      <div className="page-head">
+        <div><h1>How Metraxia works</h1><p>One pipeline, from your rules to a signed receipt for every trade</p></div>
+        <span className="badge"><Icon name="shield" size={20} /> Nothing runs until you confirm</span>
+      </div>
+      <div className="row steps">
+        {STEPS.map(([icon, title, text], i) => (
+          <div key={title} className="card step"><span className="ico"><Icon name={icon} size={28} /></span><span className="num">{i + 1}</span><h3>{title}</h3><p>{text}</p></div>
+        ))}
+      </div>
+      <div className="row how-grid">
+        <div className="card">
+          <h2>What the engine checks</h2>
+          <div className="checks-grid">
+            {CHECKS.map(([icon, title, text]) => (
+              <div key={title} className="check"><span className="ico sm"><Icon name={icon} size={24} /></span><div><h4>{title}</h4><p>{text}</p></div></div>
+            ))}
+          </div>
+          <p className="muted" style={{ marginTop: 22, fontSize: 16 }}>Every trade runs all {CHECK_COUNT} checks. <Link to="/safety" style={{ textDecoration: 'underline' }}>See the full list</Link></p>
+        </div>
+        <div className="card control">
+          <h2>You stay in control</h2>
+          {CONTROL.map(([icon, title, text]) => (
+            <div key={title} className="check"><span className="ico dark"><Icon name={icon} size={24} /></span><div><h4>{title}</h4><p>{text}</p></div></div>
+          ))}
+        </div>
+      </div>
+      <div className="card see">
+        <div><h2>See it working</h2><p className="muted" style={{ marginTop: 6, fontSize: 18 }}>Launch the app to watch trades get checked live</p></div>
+        <Link to="/app" className="peach">Launch app <Icon name="arrowUR" size={22} stroke={2.2} /></Link>
+      </div>
+    </>
+  );
+}
