@@ -104,13 +104,19 @@ export async function loadStocks(fetchImpl = globalThis.fetch, nowMs = Date.now(
   const addrs = watch.map((w) => String(w.token.contract_address).toLowerCase());
   const priced = await fetchPriced(addrs, fetchImpl);
 
+  const closes = async (pa, path) => {
+    const j = await getJson(`${GT}/pools/${pa}/ohlcv/${path}`, fetchImpl);
+    const list = j.data?.attributes?.ohlcv_list ?? [];
+    return [...list].sort((x, y) => x[0] - y[0]).map((c) => c[4]).filter((v) => Number.isFinite(v));
+  };
   const trends = await Promise.all(addrs.map(async (a) => {
     const pa = priced[a]?.poolAddress;
     if (!pa) return [];
     try {
-      const j = await getJson(`${GT}/pools/${pa}/ohlcv/hour?aggregate=1&limit=24`, fetchImpl);
-      const list = j.data?.attributes?.ohlcv_list ?? [];
-      return [...list].sort((x, y) => x[0] - y[0]).map((c) => c[4]).filter((v) => Number.isFinite(v));
+      // Hourly closes with empty hours filled in, so quiet pools still draw a line.
+      let pts = await closes(pa, 'hour?aggregate=1&limit=48&include_empty_intervals=true');
+      if (pts.length < 2) pts = await closes(pa, 'day?aggregate=1&limit=14&include_empty_intervals=true');
+      return pts;
     } catch {
       return [];
     }

@@ -25,7 +25,7 @@ export default function Safety() {
       </div>
       <div className="row safety-grid">
         {PRINCIPLES.map(([icon, title, text]) => (
-          <div key={title} className="card"><span className="ico"><Icon name={icon} size={28} /></span><h3>{title}</h3><p>{text}</p></div>
+          <div key={title} className="card"><span className="ico"><Icon name={icon} size={22} /></span><h3>{title}</h3><p>{text}</p></div>
         ))}
       </div>
       <div className="row s-wide">
@@ -37,11 +37,11 @@ export default function Safety() {
           <h2>Receipt chain</h2>
           <div className="kv">
             <div><span>Receipts recorded</span><b>{d.count || 0}</b></div>
-            <div><span>Latest receipt</span><b style={{ fontSize: 14 }}>{d.lastHash ? d.lastHash.slice(0, 24) + '…' : 'None yet'}</b></div>
+            <div><span>Latest receipt</span><b style={{ fontSize: 13 }}>{d.lastHash ? d.lastHash.slice(0, 24) + '…' : 'None yet'}</b></div>
             <div><span>Mode</span><b>{st && !st.empty ? (st.paperMode ? 'Paper (simulated fills)' : 'Live') : '—'}</b></div>
             <div><span>Mandate version</span><b>{st && !st.empty && st.mandateVersion !== undefined ? 'v' + st.mandateVersion : '—'}</b></div>
           </div>
-          <p className="muted" style={{ marginTop: 18, fontSize: 16, lineHeight: 1.5 }}>Verify a chain yourself with <b>npm run verify</b> in the engine project.</p>
+          <p className="muted" style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>Verify a chain yourself with <b>npm run verify</b> in the engine project.</p>
         </div>
       </div>
       <div className="legal">

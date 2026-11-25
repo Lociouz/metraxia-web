@@ -32,7 +32,7 @@ export default function HowItWorks() {
       </div>
       <div className="row steps">
         {STEPS.map(([icon, title, text], i) => (
-          <div key={title} className="card step"><span className="ico"><Icon name={icon} size={28} /></span><span className="num">{i + 1}</span><h3>{title}</h3><p>{text}</p></div>
+          <div key={title} className="card step"><div className="step-top"><span className="ico"><Icon name={icon} size={24} /></span><span className="num">{i + 1}</span></div><h3>{title}</h3><p>{text}</p></div>
         ))}
       </div>
       <div className="row how-grid">
@@ -40,20 +40,22 @@ export default function HowItWorks() {
           <h2>What the engine checks</h2>
           <div className="checks-grid">
             {CHECKS.map(([icon, title, text]) => (
-              <div key={title} className="check"><span className="ico sm"><Icon name={icon} size={24} /></span><div><h4>{title}</h4><p>{text}</p></div></div>
+              <div key={title} className="check"><span className="ico"><Icon name={icon} size={22} /></span><div><h4>{title}</h4><p>{text}</p></div></div>
             ))}
           </div>
-          <p className="muted" style={{ marginTop: 22, fontSize: 16 }}>Every trade runs all {CHECK_COUNT} checks. <Link to="/safety" style={{ textDecoration: 'underline' }}>See the full list</Link></p>
+          <p className="muted" style={{ marginTop: 12, fontSize: 14 }}>Every trade runs all {CHECK_COUNT} checks. <Link to="/safety" style={{ textDecoration: 'underline' }}>See the full list</Link></p>
         </div>
         <div className="card control">
           <h2>You stay in control</h2>
-          {CONTROL.map(([icon, title, text]) => (
-            <div key={title} className="check"><span className="ico dark"><Icon name={icon} size={24} /></span><div><h4>{title}</h4><p>{text}</p></div></div>
-          ))}
+          <div className="stack">
+            {CONTROL.map(([icon, title, text]) => (
+              <div key={title} className="check"><span className="ico dark"><Icon name={icon} size={22} /></span><div><h4>{title}</h4><p>{text}</p></div></div>
+            ))}
+          </div>
         </div>
       </div>
       <div className="card see">
-        <div><h2>See it working</h2><p className="muted" style={{ marginTop: 6, fontSize: 18 }}>Launch the app to watch trades get checked live</p></div>
+        <div><h2>See it working</h2><p className="muted" style={{ marginTop: 2, fontSize: 15.5 }}>Launch the app to watch trades get checked live</p></div>
         <Link to="/app" className="peach">Launch app <Icon name="arrowUR" size={22} stroke={2.2} /></Link>
       </div>
     </>

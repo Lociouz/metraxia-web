@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MASCOT } from './mascot.js';
 
 /* ---------- tiny router ---------- */
 export function useRoute() {
@@ -41,6 +42,7 @@ const P = {
   wallet: 'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 7l2-3h12 M16 14h3',
   lock: 'M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3',
   chevron: 'M9 6l6 6-6 6',
+  menu: 'M4 7h16M4 12h16M4 17h16',
 };
 export function Icon({ name, size = 20, stroke = 1.8, className }) {
   const extra = {
@@ -77,7 +79,7 @@ export function Logo({ ticker, size = 46 }) {
 export function MButton() {
   return (
     <Link to="/" className="m-button" aria-label="Metraxia home">
-      <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="39" cy="14" r="3.6" fill="#ffb48a" /><path d="M13 48V22l13 14 13-14v26M43 22v26" fill="none" stroke="#ffe3cf" strokeWidth="6.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <img src={MASCOT} alt="Metraxia mascot" width="86" height="86" draggable="false" />
     </Link>
   );
 }

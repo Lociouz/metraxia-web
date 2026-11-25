@@ -20,7 +20,7 @@ export default function LiveActivity() {
     <>
       <div className="page-head">
         <div><h1>Live activity</h1><p>What you see inside the app, from real prices and your engine's receipts</p></div>
-        <div style={{ display: 'flex', gap: 14 }}>
+        <div className="badges">
           <span className="badge"><span className="dot" /> Agent watching {stocks.length || '—'} stocks</span>
           <span className="badge"><Icon name="moon" size={20} /> Off-hours limits on</span>
         </div>
@@ -45,7 +45,7 @@ export default function LiveActivity() {
               <thead><tr><th>Stock</th><th>Price</th><th>24h</th><th className="hide-s">Trend</th><th>Price gap</th></tr></thead>
               <tbody>{rows.map((s) => (
                 <tr key={s.ticker}>
-                  <td><div className="name"><Logo ticker={s.ticker} size={48} /><div><b>{s.ticker}</b><small>{String(s.name ?? '').replace(/ ?(Tokenized|tokenized).*$/, '')}</small></div></div></td>
+                  <td><div className="name"><Logo ticker={s.ticker} size={38} /><div><b>{s.ticker}</b><small>{String(s.name ?? '').replace(/ ?(Tokenized|tokenized).*$/, '')}</small></div></div></td>
                   <td className="px">{money(px(s))}</td>
                   <td>{Number.isFinite(s.change24h) ? <span className={'chg' + (s.change24h < 0 ? ' down' : '')}>{s.change24h < 0 ? '▼' : '▲'} {Math.abs(s.change24h).toFixed(1)}%</span> : '—'}</td>
                   <td className="hide-s"><Spark points={s.trend} down={s.change24h < 0} /></td>
@@ -57,7 +57,7 @@ export default function LiveActivity() {
         <div className="card">
           <div className="card-top"><h2>Agent activity</h2><span className="muted" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="dot" style={{ width: 14, height: 14 }} /> Live</span></div>
           {d.items.length === 0 ? <p className="empty">No decisions yet. When your engine runs, each decision and its signed receipt appears here.</p> : (
-            <ul className="feed">{d.items.slice(0, 5).map((i) => (
+            <ul className="feed">{d.items.slice(0, 4).map((i) => (
               <li key={i.r.seq + i.r.hash}>
                 <span className={'st ' + (i.waiting ? 'wait' : i.status === 'Approved' ? 'ok' : 'no')}><Icon name={i.waiting ? 'pulse' : i.status === 'Approved' ? 'check' : 'x'} size={22} stroke={2.4} /></span>
                 <div><b>{i.waiting ? 'Escalated' : i.status}</b><p>{i.text}</p></div><time>{ago(i.ts)}</time>
@@ -70,7 +70,7 @@ export default function LiveActivity() {
         <div><h3>Market tape</h3><small>Large trades on Base</small></div>
         {(tape?.trades ?? []).length === 0 ? <span className="muted">{tape ? 'No large trades right now' : 'Loading…'}</span> :
           tape.trades.slice(0, 3).map((t) => (
-            <div className="t" key={t.tx ?? t.time + t.ticker}><Logo ticker={t.ticker} size={48} /><div><b>{t.ticker} {t.side} {compactUsd(t.usd)}</b><small>{t.venue}, {ago(t.time)} ago</small></div></div>))}
+            <div className="t" key={t.tx ?? t.time + t.ticker}><Logo ticker={t.ticker} size={42} /><div><b>{t.ticker} {t.side} {compactUsd(t.usd)}</b><small>{t.venue}, {ago(t.time)} ago</small></div></div>))}
       </div>
       <p className="note">Prices and trades are live from Base. Decisions and receipts come from your engine.</p>
     </>

@@ -2,22 +2,7 @@ import React from 'react';
 import { Icon, Link, Logo } from '../ui.jsx';
 import { CHECK_COUNT } from '../checks.js';
 import { ago, compactUsd, describe, pct, useReceipts, useStocks } from '../data.js';
-
-function Panel({ stocks }) {
-  const trend = (stocks.find((s) => s.trend?.length > 4)?.trend ?? [4, 6, 5, 7, 8, 7, 9, 10, 9, 11, 12, 12]).slice(-12);
-  const min = Math.min(...trend), max = Math.max(...trend), span = max - min || 1;
-  const bars = trend.map((v) => 0.22 + ((v - min) / span) * 0.6);
-  const W = 1000, H = 520, bw = 44, gap = (W - 120 - bars.length * bw) / (bars.length - 1);
-  const pts = bars.map((b, i) => [60 + i * (bw + gap) + bw / 2, H - 40 - b * (H - 160)]);
-  return (
-    <div className="hero-panel" aria-hidden="true">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
-        {bars.map((b, i) => <rect key={i} x={60 + i * (bw + gap)} y={H - 40 - b * (H - 160)} width={bw} height={b * (H - 160)} fill="#6a4338" opacity=".92" rx="4" />)}
-        <path d={pts.map(([x, y], i) => (i ? 'L' : 'M') + x + ' ' + (y - 70)).join(' ')} fill="none" stroke="#fff4ec" strokeWidth="3" strokeLinejoin="round" opacity=".85" />
-      </svg>
-    </div>
-  );
-}
+import { HERO } from '../hero.js';
 
 function TradeCard({ top }) {
   const i = top?.r?.inputs;
@@ -57,10 +42,9 @@ export default function Overview() {
   const d = describe(rec?.receipts ?? []);
   const shown = stocks.slice(0, 3);
   return (
-    <section className="hero">
+    <section className="hero" style={{ backgroundImage: `url(${HERO})` }}>
       <h1>Autonomy<br />inside rules</h1>
       <span className="badge hero-live"><span className="dot" /> Live now, 24/7 on Base</span>
-      <Panel stocks={stocks} />
       <p className="hero-copy">Metraxia is an AI agent that manages your tokenized stock portfolio on Base. You write the rules, and an independent engine checks every trade before it runs.</p>
       <Link to="/app" className="hero-cta">Launch app <Icon name="arrowUR" size={22} stroke={2.2} /></Link>
       <div className="card rules-card">

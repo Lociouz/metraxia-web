@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Icon, Link, MButton, useRoute } from './ui.jsx';
+import { MASCOT } from './mascot.js';
 import Overview from './pages/Overview.jsx';
 import HowItWorks from './pages/HowItWorks.jsx';
 import LiveActivity from './pages/LiveActivity.jsx';
@@ -14,9 +15,11 @@ const TABS = [
 const APP_URL = '/app';
 
 function Shell({ path, children }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [path]);
   return (
     <div className="stage">
-      <div className="frame">
+      <div className={'frame' + (path === '/' ? ' home' : '')}>
         <div className="frame-bg" aria-hidden="true" />
         <header className="topbar">
           <Link to="/how-it-works" className="pill-docs"><Icon name="arrowUL" size={18} /> Docs</Link>
@@ -26,6 +29,17 @@ function Shell({ path, children }) {
             ))}
           </nav>
           <Link to={APP_URL} className="launch">Launch app <Icon name="arrowUR" size={18} stroke={2.2} /></Link>
+        </header>
+        <header className="m-top">
+          <Link to="/" className="m-logo"><img src={MASCOT} alt="" /><span>Metraxia</span></Link>
+          <Link to={APP_URL} className="launch sm">Launch app <Icon name="arrowUR" size={16} stroke={2.2} /></Link>
+          <button type="button" className="burger" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={open ? 'x' : 'menu'} size={22} /></button>
+          {open && (
+            <nav className="m-menu" aria-label="Menu">
+              {TABS.map(([to, label, icon]) => <Link key={to} to={to} className={path === to ? 'on' : ''}><Icon name={icon} size={20} />{label}</Link>)}
+              <Link to="/how-it-works"><Icon name="arrowUL" size={20} />Docs</Link>
+            </nav>
+          )}
         </header>
         <aside className="rail" aria-label="Quick links">
           <div className="rail-group">
@@ -43,7 +57,7 @@ function Shell({ path, children }) {
             <span className="rail-sun" aria-hidden="true"><Icon name="sun" size={22} /></span>
           </div>
         </aside>
-        <main className="content">{children}</main>
+        <main className={'content' + (path === '/' ? ' bleed' : '')}>{children}</main>
         <MButton />
       </div>
       <footer className="foot">
