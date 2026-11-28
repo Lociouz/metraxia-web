@@ -1,0 +1,230 @@
+import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import './phoneapp.css';
+import { Mark } from '../ui.jsx';
+import { ago, compactUsd, describe, money, pct } from '../data.js';
+import { DEFAULT_MANDATE_TEXT } from './compile.js';
+import { CHIPS, STEPS, countryList, useApp } from './useApp.js';
+import { shortAddr } from './wallet.js';
+
+const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* ignore */ } };
+const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
+
+/** The app, phone layout. `kit` carries the phone shell's icons and header so the look stays identical. */
+export default function AppPhone({ kit, go, sd, rec, tape, st }) {
+  const { Ic, Hero, CUTS } = kit;
+  const d = describe(rec?.receipts ?? []);
+  const stocks = sd?.stocks ?? [];
+  const app = useApp({ stocks, st });
+  const [modal, setModal] = useState(false);
+  const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
+  const [compiled, setCompiled] = useState(null);
+  const [region, setRegion] = useState(app.saved.region ?? '');
+  const [a, setA] = useState(false);
+  const [b, setB] = useState(false);
+  const [tab, setTab] = useState('All');
+  const [list] = useState(countryList);
+  const taRef = useRef(null);
+  const sc = app.screen;
+  const stepNo = STEPS.findIndex((s) => s[0] === sc) + 1;
+  const rejN = compiled ? compiled.rejected.length : 0;
+  const signed = app.saved.mandate && app.saved.mandate.text === text;
+  const us = region === 'US';
+
+  const TITLES = {
+    connect: ['Get started', 'Connect your wallet so your agent can start working. Nothing runs until you set your rules and confirm them.'],
+    eligibility: ['Confirm eligibility', 'Tokenized stocks on Base are only available to people in eligible jurisdictions outside the US.'],
+    account: ['Agent account', 'The account your engine trades from.'],
+    fund: ['Fund account', 'Add USDC on Base to the agent account.'],
+    mandate: ['Write your mandate', 'Say your rules in plain English. Nothing is active until you confirm.'],
+    home: ['Portfolio', 'Everything here comes from your engine and live prices.'],
+    live: ['Live activity', 'Real prices and large trades on Base.'],
+  };
+  const [title, lede] = TITLES[sc] ?? TITLES.home;
+
+  const pickWallet = async (k) => {
+    if (k === 'walletconnect') { app.setError('WalletConnect is not set up yet. Pick another option.'); return; }
+    if (await app.connect(k)) setModal(false);
+  };
+  const OPTS = [
+    ['passkey', 'Passkey smart wallet', 'Face ID or fingerprint, no extension', 'lock', true],
+    ['coinbase', 'Coinbase Wallet', 'Connect with the Coinbase app or extension', 'bot'],
+    ['browser', 'Browser wallet', 'MetaMask, Rabby and other extension wallets', 'grid'],
+    ['walletconnect', 'WalletConnect', 'Scan with a mobile wallet', 'spark'],
+  ];
+  const Err = () => (app.error ? <p className="ap-err" role="alert">{app.error}</p> : null);
+  const Addr = ({ v }) => (<div className="ap-addr"><code>{v}</code><button type="button" onClick={() => copy(v)}>Copy</button></div>);
+  const ready = app.paper || Boolean(app.agentAddress);
+  const funded = app.paper || (app.balance !== null && app.balance > 0);
+
+  const rows = tab === 'Movers' ? [...stocks].sort((x, y) => Math.abs(y.change24h ?? 0) - Math.abs(x.change24h ?? 0)).slice(0, 3) : tab === 'Held' ? [] : stocks;
+
+  return (
+    <section className="screen" aria-label="App">
+      <Hero cut={CUTS.overview}>
+        <span className="chip">{stepNo ? <><Ic n="shield" s={16} />Step {stepNo} of {STEPS.length}</> : <><span className="dot" />{app.saved.address ? shortAddr(app.saved.address) : 'Not connected'}</>}</span>
+        <h1 className="h1 lg">{title}</h1>
+        <p className="lede">{lede}</p>
+      </Hero>
+      <div className="body">
+        {!stepNo && (
+          <div className="seg ap-seg" role="group" aria-label="App sections">
+            {[['home', 'Home'], ['live', 'Live'], ['mandate', 'Mandate']].map(([id, l]) => <button key={id} type="button" aria-pressed={sc === id} onClick={() => app.go(id)}>{l}</button>)}
+          </div>
+        )}
+
+        {sc === 'connect' && (
+          <div className="tile ap-center">
+            <span className="gl"><Ic n="lock" s={26} /></span>
+            <h3>Welcome to Metraxia</h3>
+            <p>Metraxia never holds your funds. Connecting only shares your public address.</p>
+            <button type="button" className="cta plain" onClick={() => setModal(true)}>Connect wallet</button>
+          </div>
+        )}
+
+        {sc === 'eligibility' && (
+          <div className="tile ap-form">
+            <div className="ap-bar"><b>Wallet connected</b><code>{shortAddr(app.saved.address)}</code></div>
+            <label className="ap-lab" htmlFor="ap-country">Where do you live?</label>
+            <select id="ap-country" className="ap-select" value={region} onChange={(e) => setRegion(e.target.value)}>
+              <option value="">Select your country</option>
+              {list.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+            </select>
+            {us && <p className="ap-err">Tokenized stocks are not available to people in the US.</p>}
+            <label className="ap-check"><input type="checkbox" checked={a} onChange={(e) => setA(e.target.checked)} /><span />I am not a US person</label>
+            <label className="ap-check"><input type="checkbox" checked={b} onChange={(e) => setB(e.target.checked)} /><span />I understand Metraxia is not investment advice and never holds my funds</label>
+            <button type="button" className="btn main" disabled={!(region && !us && a && b)} onClick={() => app.setEligible(region)}>Continue</button>
+          </div>
+        )}
+
+        {sc === 'account' && (
+          <div className="tile ap-form">
+            {app.agentAddress ? (<><h3>Your agent's account</h3><p>Your engine trades from this account on Base. Nothing moves without your signature over your limits.</p><Addr v={app.agentAddress} /></>)
+              : app.paper ? (<><h3>Paper mode</h3><p>Your engine trades a paper balance with simulated fills on real Base token data. No account is needed and no real money moves.</p></>)
+              : (<><h3>Waiting for your engine</h3><p>Start your engine and it reports its account here. Nothing is made up.</p></>)}
+            <button type="button" className="btn main" disabled={!ready} onClick={app.finishAccount}>Continue</button>
+          </div>
+        )}
+
+        {sc === 'fund' && (
+          <div className="tile ap-form">
+            {app.agentAddress ? (<><h3>Add USDC on Base</h3><p>Send USDC on the Base network only.</p><Addr v={app.agentAddress} /><p className="ap-bal">USDC balance <b>{app.balance === null ? '—' : money(app.balance)}</b></p></>)
+              : app.paper ? (<><h3>Paper balance</h3><p>Paper mode has nothing to fund. Real funding applies once your engine runs with a real account.</p></>)
+              : (<><h3>No account yet</h3><p>Your engine has not reported an account, so there is nothing to fund.</p></>)}
+            <button type="button" className="btn main" disabled={!funded} onClick={app.finishFund}>Continue</button>
+          </div>
+        )}
+
+        {sc === 'mandate' && (
+          <>
+            <div className="tile ap-form">
+              <label className="ap-lab" htmlFor="ap-ta">Your rules, in plain English</label>
+              <textarea id="ap-ta" ref={taRef} className="ap-ta" value={text} onChange={(e) => { setText(e.target.value); setCompiled(null); }} spellCheck={false} />
+              <button type="button" className="btn main" disabled={!app.ready || !text.trim()} onClick={() => setCompiled(app.compile(text))}>{app.ready ? 'Compile' : 'Loading tokens…'}</button>
+            </div>
+            {compiled && (
+              <div className="tile ap-rules">
+                <div className="row" style={{ justifyContent: 'space-between' }}><h3>Compiled rules</h3><span className="pillchip">{compiled.understood.length} accepted, {rejN} rejected</span></div>
+                {compiled.understood.map((u) => <div key={u} className="ap-rule"><span><Ic n="check" s={14} /></span>{u}</div>)}
+                {compiled.rejected.map((r) => (
+                  <div key={r.text} className="ap-rej"><b>Rule rejected</b><em>"{r.text}"</em><p>{r.reason}</p><button type="button" className="btn ghost" onClick={() => taRef.current && taRef.current.focus()}>Edit rule</button></div>
+                ))}
+              </div>
+            )}
+            <div className="tile blush ap-form">
+              <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your engine.' : 'Mandate signed. It is saved here, but could not be sent to the engine yet.') : !compiled ? 'Compile your rules, then confirm.' : rejN ? `${rejN} rule${rejN > 1 ? 's' : ''} need${rejN > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
+              <button type="button" className="btn main" disabled={!compiled || rejN > 0 || Boolean(app.busy)} onClick={() => app.confirmMandate(text, compiled.understood)}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
+              <Err />
+            </div>
+          </>
+        )}
+
+        {sc === 'home' && (
+          <>
+            <div className="grid2">
+              <div className="tile stat"><span className="k">Portfolio value</span><b className="v">{money(d.portfolioTotalUsd)}</b><span className="n">{d.portfolioTotalUsd === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
+              <div className="tile dark stat"><span className="k">Trades checked</span><b className="v">{d.total}</b><div className="legend"><span><i style={{ background: '#7be0b0' }} />{d.passed} passed</span><span><i style={{ background: '#ff6b7f' }} />{d.blocked} blocked</span><span><i style={{ background: '#ffc86b' }} />{d.waiting} waiting</span></div></div>
+            </div>
+            <div className="tile" style={{ marginTop: 12 }}><div className="row"><span className="gl sm"><Ic n="lock" /></span><div><h3>Positions</h3><p>Your holdings appear here once your engine reports them. Nothing is estimated.</p></div></div></div>
+            <div className="tile" style={{ marginTop: 12 }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}><h3 style={{ fontSize: 19 }}>Activity</h3>{st && !st.empty && st.mandateVersion !== undefined && <span className="pillchip">Mandate v{st.mandateVersion}</span>}</div>
+              {d.items.length === 0 ? <p>No decisions yet. When your engine runs, each decision appears here with its signed receipt.</p> : (
+                <ul className="feed">{d.items.slice(0, 4).map((it) => (
+                  <li key={it.r.seq + it.r.hash}><span className={'gl sm ' + (it.waiting ? 'wait' : it.status === 'Approved' ? '' : 'no')}><Ic n={it.waiting ? 'pulse' : it.status === 'Approved' ? 'check' : 'close'} /></span><div><b>{it.waiting ? 'Escalated' : it.status}</b><p>{it.text}</p></div><time>{since(it.ts)}</time></li>
+                ))}</ul>
+              )}
+              {d.waiting > 0 && <button type="button" className="btn ghost" style={{ marginTop: 12 }} aria-disabled="true">Sign to approve</button>}
+            </div>
+            <div className="tile blush ap-form" style={{ marginTop: 12 }}>
+              <div className="ap-bar"><b>Wallet</b><code>{shortAddr(app.saved.address)}</code></div>
+              <button type="button" className="btn ghost" onClick={() => { if (window.confirm('Disconnect this wallet? Your setup on this device will be cleared.')) app.disconnect(); }}>Disconnect wallet</button>
+            </div>
+          </>
+        )}
+
+        {sc === 'live' && (
+          <>
+            <div className="tile" style={{ paddingBottom: 8 }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <h3 style={{ fontSize: 19 }}>Watchlist</h3>
+                <div className="seg" role="group" aria-label="Filter watchlist">{['All', 'Held', 'Movers'].map((f) => <button key={f} type="button" aria-pressed={tab === f} onClick={() => setTab(f)}>{f}</button>)}</div>
+              </div>
+              <ul className="wl">
+                {!sd ? <li className="empty"><span className="gl sm"><Ic n="clock" /></span><div><b>Loading live prices…</b></div></li>
+                  : tab === 'Held' ? <li className="empty"><span className="gl sm"><Ic n="lock" /></span><div><b>No positions yet</b></div></li>
+                  : rows.map((s) => {
+                    const down = s.change24h < 0;
+                    return (
+                      <li key={s.ticker}>
+                        <span className="gl"><Mark ticker={s.ticker} size={22} /></span>
+                        <div style={{ minWidth: 0 }}><b>{s.ticker}</b><span className="nm">{String(s.name ?? '').replace(/ ?(Tokenized|tokenized).*$/, '')}</span><span className="gp">Price gap {Number.isFinite(s.gapPct) ? pct(s.gapPct) : '—'}</span></div>
+                        <span className="sp" />
+                        <div className="px"><b>{money(s.dexPrice ?? s.refPrice)}</b>{Number.isFinite(s.change24h) && <span className="delta"><s className={down ? '' : 'up'}>{down ? '▼' : '▲'}</s>{Math.abs(s.change24h).toFixed(1)}%</span>}</div>
+                      </li>
+                    );
+                  })}
+              </ul>
+            </div>
+            <div className="sh"><div><h2>Market tape</h2><p className="sub">Large trades on Base</p></div></div>
+            <div className="tile"><ul className="feed">
+              {(tape?.trades ?? []).slice(0, 5).map((t) => (
+                <li key={t.tx ?? t.time + t.ticker}><span className="gl sm"><Mark ticker={t.ticker} size={20} /></span><div><b>{t.ticker} {t.side}</b><p>{compactUsd(t.usd)}{t.venue ? `, ${t.venue}` : ''}</p></div><time>{since(t.time)}</time></li>
+              ))}
+              {!(tape?.trades ?? []).length && <li className="none"><p>{tape ? 'No large trades right now' : 'Loading…'}</p></li>}
+            </ul></div>
+          </>
+        )}
+
+        {stepNo > 0 && (
+          <div className="tile ap-steps" style={{ marginTop: 12 }}>
+            <h3>Your setup</h3>
+            <ol>{STEPS.map(([id, label], i) => <li key={id} className={app.done[i] ? 'done' : i === app.firstOpen ? 'cur' : ''}><span>{app.done[i] ? <Ic n="check" s={14} /> : i + 1}</span>{label}</li>)}</ol>
+            <div className="ap-chips">{CHIPS.map((c) => <em key={c}>{c}</em>)}</div>
+          </div>
+        )}
+        {stepNo > 1 && <button type="button" className="lnk" style={{ margin: '14px 4px 0' }} onClick={app.back}>Back</button>}
+        {sc !== 'mandate' && <Err />}
+        <p className="foot">Not investment advice</p>
+      </div>
+
+      {modal && createPortal(
+        <div className="ap-over" role="dialog" aria-modal="true" aria-label="Connect wallet" onClick={() => setModal(false)}>
+          <div className="ap-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="grab" />
+            <div className="row" style={{ justifyContent: 'space-between' }}><div><h2>Connect wallet</h2><p className="sub">Choose how you want to sign in</p></div><button type="button" className="iconbtn ap-x" aria-label="Close" onClick={() => setModal(false)}><Ic n="close" /></button></div>
+            <div className="ap-opts">
+              {OPTS.map(([k, t, s, ic, rec2]) => (
+                <button key={k} type="button" className={'ap-opt' + (rec2 ? ' rec' : '')} disabled={Boolean(app.busy)} aria-disabled={k === 'walletconnect' ? 'true' : undefined} onClick={() => pickWallet(k)}>
+                  <span className="gl sm"><Ic n={ic} /></span><span className="t"><b>{t}</b><small>{app.busy === k ? 'Waiting for your wallet…' : s}</small></span>{rec2 && <em>Recommended</em>}
+                </button>
+              ))}
+            </div>
+            <Err />
+            <p className="ap-note"><Ic n="shield" s={18} /><span><b>Connecting is read-only.</b> Metraxia cannot move your funds without your signature and the limits you set.</span></p>
+          </div>
+        </div>,
+        document.querySelector('.phone') || document.body,
+      )}
+    </section>
+  );
+}

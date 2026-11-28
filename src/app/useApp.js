@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { compileMandate } from './compile.js';
+import { connect as walletConnect, signText, usdcBalance } from './wallet.js';
+
+const KEY = 'mx-app-v1';
+const read = () => { try { return JSON.parse(window.localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
+const write = (v) => { try { window.localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* ignore */ } };
+
+export const STEPS = [
+  ['connect', 'Connect wallet'],
+  ['eligibility', 'Confirm eligibility'],
+  ['account', 'Agent account'],
+  ['fund', 'Fund account'],
+  ['mandate', 'Write your mandate'],
+];
+export const CHIPS = ['Allowlist', 'Position cap', 'Corp action', 'Staleness', 'Deviation', 'Liquidity', 'Mandate', 'Region', 'Halt'];
+
+/** All the app's state and actions, shared by the desktop and phone layouts. */
+export function useApp({ stocks, st }) {
+  const [saved, setSaved] = useState(read);
+  const [session, setSession] = useState(null);
+  const [view, setView] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [balance, setBalance] = useState(null);
+
+  const patch = useCallback((p) => setSaved((s) => { const n = { ...s, ...p }; write(n); return n; }), []);
+
+  const live = st && !st.empty ? st : null;
+  const paper = Boolean(live && live.paperMode);
+  const agentAddress = live?.agentAddress ?? null;
+
+  const done = [Boolean(saved.address), Boolean(saved.eligible), Boolean(saved.accountDone), Boolean(saved.fundDone), Boolean(saved.mandate)];
+  const firstOpen = done.indexOf(false);
+  const stepId = firstOpen === -1 ? 'home' : STEPS[firstOpen][0];
+  const allowed = (id) => id === 'live' || id === 'home' || firstOpen === -1 || STEPS.findIndex((s) => s[0] === id) <= firstOpen;
+  const screen = view && allowed(view) ? (view === 'home' && firstOpen !== -1 ? stepId : view) : stepId;
+
+  const go = useCallback((id) => { setError(''); setView(id); }, []);
+  const back = () => {
+    const i = STEPS.findIndex((s) => s[0] === screen);
+    if (i > 0) go(STEPS[i - 1][0]); else go('home');
+  };
+
+  const connect = async (kind) => {
+    setError(''); setBusy(kind);
+    try {
+      const s = await walletConnect(kind);
+      setSession(s);
+      patch({ address: s.address, kind });
+      setView(null);
+      return true;
+    } catch (e) {
+      setError(String(e && e.message ? e.message : e));
+      return false;
+    } finally { setBusy(''); }
+  };
+  const disconnect = () => {
+    setSession(null); setView(null); setError('');
+    const n = {}; setSaved(n); write(n);
+  };
+  const setEligible = (region) => { patch({ eligible: true, region }); setView(null); };
+  const finishAccount = () => { patch({ accountDone: true }); setView(null); };
+  const finishFund = () => { patch({ fundDone: true }); setView(null); };
+
+  const registry = useMemo(() => Object.fromEntries((stocks || []).map((s) => [s.ticker, s.address ?? s.ticker])), [stocks]);
+  const ready = Object.keys(registry).length > 0;
+  const compile = useCallback((text) => compileMandate(text, { registry }), [registry]);
+
+  const confirmMandate = async (text, summary) => {
+    setError(''); setBusy('sign');
+    try {
+      let s = session;
+      if (!s) s = await walletConnect(saved.kind || 'browser');
+      if (s.address.toLowerCase() !== String(saved.address).toLowerCase()) throw new Error('The connected wallet is not the owner wallet. Reconnect the owner wallet.');
+      setSession(s);
+      const at = new Date().toISOString();
+      const message = `Metraxia mandate\n\n${text}\n\nOwner: ${s.address}\nSigned: ${at}`;
+      const signature = await signText(s, message);
+      let delivered = false;
+      try {
+        const r = await fetch('/api/mandate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: s.address, text, message, signature }) });
+        delivered = r.ok;
+      } catch (e) { delivered = false; }
+      patch({ mandate: { text, summary, signature, at, delivered } });
+      setView(null);
+      return true;
+    } catch (e) {
+      setError(String(e && e.message ? e.message : e));
+      return false;
+    } finally { setBusy(''); }
+  };
+
+  useEffect(() => {
+    if (!agentAddress) { setBalance(null); return undefined; }
+    let alive = true;
+    const run = () => usdcBalance(agentAddress).then((b) => { if (alive) setBalance(b); }).catch(() => { if (alive) setBalance(null); });
+    run();
+    const t = setInterval(run, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, [agentAddress]);
+
+  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live };
+}
+
+export const COUNTRIES = 'AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI KH CM CA CV CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW'.split(' ');
+export function countryList() {
+  let names;
+  try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { names = null; }
+  return COUNTRIES.map((c) => [c, names ? names.of(c) || c : c]).sort((a, b) => a[1].localeCompare(b[1]));
+}

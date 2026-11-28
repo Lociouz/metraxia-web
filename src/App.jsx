@@ -5,6 +5,7 @@ import Overview from './pages/Overview.jsx';
 import HowItWorks from './pages/HowItWorks.jsx';
 import LiveActivity from './pages/LiveActivity.jsx';
 import Safety from './pages/Safety.jsx';
+import AppDesktop from './app/AppDesktop.jsx';
 
 const TABS = [
   ['/', 'Overview', 'home'],
@@ -72,13 +73,7 @@ function Shell({ path, children }) {
 
 export default function App() {
   const route = useRoute().replace(/\/+$/, '') || '/';
-  if (route.startsWith('/app')) {
-    return (
-      <div className="stage"><div className="frame soon"><div className="frame-bg" aria-hidden="true" />
-        <main className="content soon-box"><h1>The app opens here</h1><p>The app screens arrive in the next update.</p><Link to="/" className="launch">Back to overview</Link></main>
-      </div></div>
-    );
-  }
+  if (route.startsWith('/app')) return <AppDesktop />;
   const page = { '/': <Overview />, '/how-it-works': <HowItWorks />, '/live-activity': <LiveActivity />, '/safety': <Safety /> }[route] ?? <Overview />;
   return <Shell path={route in { '/': 1, '/how-it-works': 1, '/live-activity': 1, '/safety': 1 } ? route : '/'}>{page}</Shell>;
 }

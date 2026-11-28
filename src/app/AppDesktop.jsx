@@ -1,0 +1,379 @@
+import React, { useRef, useState } from 'react';
+import './app.css';
+import { Icon, Link, Mark, Spark } from '../ui.jsx';
+import { ago, compactUsd, describe, money, pct, useEngineState, useReceipts, useStocks, useTape } from '../data.js';
+import { DEFAULT_MANDATE_TEXT } from './compile.js';
+import { CHIPS, STEPS, countryList, useApp } from './useApp.js';
+import { shortAddr } from './wallet.js';
+
+/* extra icons for the app */
+const X = {
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
+  chat: <path d="M5 6h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />,
+  finger: <><path d="M6.5 10a5.5 5.5 0 0 1 11 0v1" /><path d="M12 10v5.5c0 2-.6 3.5-1.6 4.8M8.5 11v4c0 1.6-.4 3-1 4M15.5 11.5v3.5c0 1.4-.2 2.6-.6 3.6" /></>,
+  back: <path d="M15 6l-6 6 6 6" />,
+  copy: <><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></>,
+  key: <><circle cx="8" cy="15" r="3.5" /><path d="M10.5 12.5L19 4M16 7l2.5 2.5" /></>,
+  info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8h.01" /></>,
+};
+function AI({ n, size = 22 }) {
+  return X[n] ? (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{X[n]}</svg>
+  ) : <Icon name={n} size={size} />;
+}
+
+function LogoM() {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <defs><linearGradient id="axm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8a1a3c" /><stop offset="1" stopColor="#4a0d22" /></linearGradient></defs>
+      <circle cx="50" cy="50" r="50" fill="url(#axm)" />
+      <path d="M26 69V36l24 24 24-24v33" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="50" cy="26" r="4.5" fill="#ffc7a1" />
+    </svg>
+  );
+}
+
+const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
+const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* ignore */ } };
+
+/* ---------- wallet picker ---------- */
+function WalletModal({ app, onClose }) {
+  const OPTS = [
+    ['passkey', 'Passkey smart wallet', 'Face ID or fingerprint, no extension', 'finger', true],
+    ['coinbase', 'Coinbase Wallet', 'Connect with the Coinbase app or extension', 'lock'],
+    ['browser', 'Browser wallet', 'MetaMask, Rabby and other extension wallets', 'wallet'],
+    ['walletconnect', 'WalletConnect', 'Scan with a mobile wallet', 'sparkle'],
+  ];
+  const pick = async (k) => {
+    if (k === 'walletconnect') { app.setError('WalletConnect is not set up yet. Pick another option.'); return; }
+    if (await app.connect(k)) onClose();
+  };
+  return (
+    <div className="ax-modal" role="dialog" aria-modal="true" aria-label="Connect wallet" onClick={onClose}>
+      <div className="ax-mcard" onClick={(e) => e.stopPropagation()}>
+        <div className="ax-mhead">
+          <span className="ax-mico"><AI n="wallet" size={26} /></span>
+          <div><h2>Connect wallet</h2><p>Choose how you want to sign in</p></div>
+          <button type="button" className="ax-x" aria-label="Close" onClick={onClose}><AI n="x" size={18} /></button>
+        </div>
+        <div className="ax-mrow"><span className="ax-base"><i />Base network</span><a href="https://ethereum.org/en/wallets/" target="_blank" rel="noreferrer">New to wallets? Learn more</a></div>
+        <div className="ax-opts">
+          {OPTS.map(([k, t, s, ic, rec]) => (
+            <button key={k} type="button" className={'ax-opt' + (rec ? ' rec' : '')} disabled={Boolean(app.busy)} aria-disabled={k === 'walletconnect' ? 'true' : undefined} onClick={() => pick(k)}>
+              <span className="ax-oico"><AI n={ic} size={24} /></span>
+              <span className="ax-otxt"><b>{t}</b><small>{app.busy === k ? 'Waiting for your wallet…' : s}</small></span>
+              {rec && <em>Recommended</em>}
+              <AI n="chevron" size={20} />
+            </button>
+          ))}
+        </div>
+        {app.error && <p className="ax-err" role="alert">{app.error}</p>}
+        <div className="ax-note"><AI n="shieldCheck" size={22} /><p><b>Connecting is read-only.</b> Metraxia cannot move your funds without your signature and the limits you set.</p></div>
+        <p className="ax-terms">By connecting you agree to the <Link to="/safety">Terms</Link> and <Link to="/safety">Privacy policy</Link></p>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- main panels ---------- */
+const Head = ({ title, step }) => (
+  <div className="ax-head"><h2>{title}</h2>{step && <span className="ax-step">Step {step} of {STEPS.length}</span>}</div>
+);
+
+function Connect({ openModal }) {
+  return (
+    <div className="ax-center">
+      <span className="ax-orb"><i /><i /><b><AI n="wallet" size={62} /></b></span>
+      <h2>Welcome to Metraxia</h2>
+      <p>Connect your wallet so your agent can start working. Nothing runs until you set your rules and confirm them.</p>
+      <button type="button" className="ax-big" onClick={openModal}><AI n="wallet" size={26} />Connect wallet</button>
+      <small><AI n="lock" size={18} />Metraxia never holds your funds</small>
+    </div>
+  );
+}
+
+function Eligibility({ app }) {
+  const [region, setRegion] = useState(app.saved.region ?? '');
+  const [a, setA] = useState(false);
+  const [b, setB] = useState(false);
+  const [list] = useState(countryList);
+  const us = region === 'US';
+  const ok = region && !us && a && b;
+  return (
+    <>
+      <Head title="Confirm eligibility" step={2} />
+      <div className="ax-bar"><AI n="wallet" size={22} /><b>Wallet connected</b><code>{shortAddr(app.saved.address)}</code><span className="ax-badge"><i />Base</span></div>
+      <div className="ax-paper">
+        <h3>Before you start</h3>
+        <p>Tokenized stocks on Base are only available to people in eligible jurisdictions outside the US. Trading stays blocked until you confirm.</p>
+        <label className="ax-lab" htmlFor="ax-country">Where do you live?</label>
+        <select id="ax-country" value={region} onChange={(e) => setRegion(e.target.value)}>
+          <option value="">Select your country</option>
+          {list.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+        </select>
+        {us && <p className="ax-warn">Tokenized stocks are not available to people in the US.</p>}
+        <label className="ax-check"><input type="checkbox" checked={a} onChange={(e) => setA(e.target.checked)} /><span />I am not a US person</label>
+        <div className="ax-split">
+          <label className="ax-check"><input type="checkbox" checked={b} onChange={(e) => setB(e.target.checked)} /><span />I understand Metraxia is not investment advice and never holds my funds</label>
+          <button type="button" className="ax-go" disabled={!ok} onClick={() => app.setEligible(region)}>Continue</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Account({ app }) {
+  const ready = app.paper || Boolean(app.agentAddress);
+  return (
+    <>
+      <Head title="Agent account" step={3} />
+      <div className="ax-paper">
+        {app.agentAddress ? (
+          <>
+            <h3>Your agent's account</h3>
+            <p>Your engine trades from this account on Base. Metraxia never holds your funds, and nothing moves without your signature over your limits.</p>
+            <div className="ax-addr"><code>{app.agentAddress}</code><button type="button" onClick={() => copy(app.agentAddress)}><AI n="copy" size={18} />Copy</button></div>
+          </>
+        ) : app.paper ? (
+          <>
+            <h3>Paper mode</h3>
+            <p>Your engine is running in paper mode: a paper balance with simulated fills on real Base token data. No account is needed, and no real money moves.</p>
+          </>
+        ) : (
+          <>
+            <h3>Waiting for your engine</h3>
+            <p>Start your engine and it reports its account here. Until it does, there is nothing to show, and nothing is made up.</p>
+          </>
+        )}
+        <div className="ax-split"><span /><button type="button" className="ax-go" disabled={!ready} onClick={app.finishAccount}>Continue</button></div>
+      </div>
+    </>
+  );
+}
+
+function Fund({ app }) {
+  const funded = app.paper || (app.balance !== null && app.balance > 0);
+  return (
+    <>
+      <Head title="Fund account" step={4} />
+      <div className="ax-paper">
+        {app.agentAddress ? (
+          <>
+            <h3>Add USDC on Base</h3>
+            <p>Send USDC on the Base network to your agent's account. Only send on Base.</p>
+            <div className="ax-addr"><code>{app.agentAddress}</code><button type="button" onClick={() => copy(app.agentAddress)}><AI n="copy" size={18} />Copy</button></div>
+            <p className="ax-bal">USDC balance <b>{app.balance === null ? '—' : money(app.balance)}</b></p>
+          </>
+        ) : app.paper ? (
+          <><h3>Paper balance</h3><p>Paper mode trades a paper balance, so there is nothing to fund. Real funding applies once your engine runs with a real account.</p></>
+        ) : (
+          <><h3>No account yet</h3><p>Your engine has not reported an account, so there is nothing to fund.</p></>
+        )}
+        <div className="ax-split"><span /><button type="button" className="ax-go" disabled={!funded} onClick={app.finishFund}>Continue</button></div>
+      </div>
+    </>
+  );
+}
+
+function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) {
+  const rej = compiled ? compiled.rejected.length : 0;
+  const signed = app.saved.mandate && app.saved.mandate.text === text;
+  return (
+    <>
+      <Head title="Write your mandate" step={5} />
+      <div className="ax-paper ax-ta">
+        <span className="ax-lab">Your rules, in plain English</span>
+        <textarea ref={taRef} value={text} onChange={(e) => { setText(e.target.value); setCompiled(null); }} spellCheck={false} />
+        <button type="button" className="ax-compile" disabled={!app.ready || !text.trim()} onClick={() => setCompiled(app.compile(text))}><AI n="sparkle" size={17} />{app.ready ? 'Compile' : 'Loading tokens…'}</button>
+      </div>
+      <div className="ax-rules">
+        <div className="ax-rhead"><b>Compiled rules</b><span>{compiled ? `${compiled.understood.length} accepted, ${rej} rejected` : 'Press Compile to check your rules'}</span></div>
+        {compiled && compiled.understood.map((u) => <div key={u} className="ax-rule"><span><AI n="check" size={16} /></span>{u}</div>)}
+        {compiled && compiled.rejected.map((r) => (
+          <div key={r.text} className="ax-rej">
+            <span><AI n="x" size={22} /></span>
+            <div><b>Rule rejected</b><em>"{r.text}"</em><p>{r.reason}</p></div>
+            <button type="button" onClick={() => taRef.current && taRef.current.focus()}>Edit rule</button>
+          </div>
+        ))}
+      </div>
+      <div className="ax-confirm">
+        <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your engine.' : 'Mandate signed. It is saved here, but could not be sent to the engine yet.') : !compiled ? 'Compile your rules, then confirm.' : rej ? `${rej} rule${rej > 1 ? 's' : ''} need${rej > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
+        <button type="button" className="ax-go" disabled={!compiled || rej > 0 || Boolean(app.busy)} onClick={confirm}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
+      </div>
+      {app.error && <p className="ax-err dark" role="alert">{app.error}</p>}
+    </>
+  );
+}
+
+function Home({ app, d, st }) {
+  return (
+    <>
+      <div className="ax-head"><h2>Portfolio</h2>{st && !st.empty && st.mandateVersion !== undefined && <span className="ax-step">Mandate v{st.mandateVersion}</span>}</div>
+      <div className="ax-value"><b>{money(d.portfolioTotalUsd)}</b><span>{d.portfolioTotalUsd === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
+      <div className="ax-empty"><AI n="lock" size={26} /><div><b>Positions</b><p>Your holdings appear here once your engine reports them. Nothing is estimated.</p></div></div>
+      <div className="ax-stats"><div><b>{d.total}</b><span>Trades checked</span></div><div><b>{d.blocked}</b><span>Blocked</span></div><div><b>{d.waiting}</b><span>Waiting for you</span></div></div>
+      {app.saved.mandate && <p className="ax-foot">Mandate signed {since(Date.parse(app.saved.mandate.at))}</p>}
+    </>
+  );
+}
+
+function Live({ sd }) {
+  const stocks = sd?.stocks ?? [];
+  const rows = stocks.slice(0, 5);
+  return (
+    <>
+      <div className="ax-head"><h2>Live activity</h2><span className="ax-step"><i className="ax-dot" />{sd ? 'Live prices' : 'Loading'}</span></div>
+      <div className="ax-th"><span>Stock</span><span>Price</span><span>24h</span><span>Trend</span><span>Gap</span></div>
+      <div className="ax-tbl">
+        {rows.length === 0 && <p className="ax-foot">{sd ? 'No stocks found.' : 'Loading live prices…'}</p>}
+        {rows.map((s) => {
+          const down = s.change24h < 0;
+          return (
+            <div key={s.ticker} className="ax-tr">
+              <span className="ax-co"><span className="logo-badge"><Mark ticker={s.ticker} size={22} /></span><b>{s.ticker}<small>{String(s.name ?? '').replace(/ ?(Tokenized|tokenized).*$/, '')}</small></b></span>
+              <b>{money(s.dexPrice ?? s.refPrice)}</b>
+              <span className={'ax-chg' + (down ? ' dn' : '')}>{Number.isFinite(s.change24h) ? `${down ? '▼' : '▲'} ${Math.abs(s.change24h).toFixed(1)}%` : '—'}</span>
+              <Spark points={s.trend} down={down} w={96} h={28} />
+              <span className="ax-gap">{Number.isFinite(s.gapPct) ? pct(s.gapPct) : '—'}</span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="ax-foot">{stocks.length ? `${rows.length} of ${stocks.length} stocks shown` : ''}</p>
+    </>
+  );
+}
+
+/* ---------- the shell ---------- */
+export default function AppDesktop() {
+  const { data: sd } = useStocks();
+  const { data: rec } = useReceipts();
+  const { data: tape } = useTape();
+  const { data: st } = useEngineState();
+  const d = describe(rec?.receipts ?? []);
+  const stocks = sd?.stocks ?? [];
+  const app = useApp({ stocks, st });
+  const [modal, setModal] = useState(false);
+  const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
+  const [compiled, setCompiled] = useState(null);
+  const taRef = useRef(null);
+  const sc = app.screen;
+  const setup = STEPS.findIndex((s) => s[0] === sc);
+
+  const confirm = () => app.confirmMandate(text, compiled.understood);
+  const rejN = compiled ? compiled.rejected.length : 0;
+  const first = (f) => d.items.find(f);
+  const apv = first((i) => i.status === 'Approved');
+  const blk = first((i) => i.status === 'Blocked');
+  const wait = first((i) => i.waiting);
+
+  let cards; let cta;
+  if (sc === 'connect') {
+    cards = [['pulse', 'Activity', d.total ? `${d.total} trades checked` : 'No trades yet'], ['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Not written yet'], ['wallet', 'Wallet', 'Not connected']];
+    cta = { label: 'Connect wallet', onClick: () => setModal(true) };
+  } else if (sc === 'eligibility') {
+    cards = [['check', 'Wallet', 'Connected'], ['shield', 'Eligibility', 'Needs confirming'], ['key', 'Next up', 'Agent account']];
+    cta = { label: 'Continue', disabled: true, outline: true };
+  } else if (sc === 'account' || sc === 'fund') {
+    cards = [['check', 'Wallet', 'Connected'], ['shield', 'Eligibility', 'Confirmed'], ['key', 'Next up', sc === 'account' ? 'Fund account' : 'Your mandate']];
+    cta = { label: 'Continue', disabled: true, outline: true };
+  } else if (sc === 'mandate') {
+    cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : 'All rules accepted') : 'Compile your rules']];
+    cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
+  } else {
+    cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Blocked', blk ? blk.what : 'Nothing yet'], ['pulse', 'Needs you', wait ? wait.what : 'Nothing waiting']];
+    cta = wait ? { label: 'Sign to approve', disabled: true } : { label: 'Live activity', onClick: () => app.go('live') };
+  }
+
+  const latest = d.items[0];
+  const market = sc === 'home' || sc === 'live';
+  const nav = [['home', 'home', 'Home'], ['search', 'search', 'Stocks', true], ['mandate', 'grid', 'Mandate'], ['chat', 'chat', 'Chat', true], ['live', 'pulse', 'Live activity']];
+
+  return (
+    <div className="stage">
+      <div className="frame ax-frame">
+        <div className="ax">
+          <aside className="ax-rail" aria-label="App">
+            <Link to="/" className="ax-logo" aria-label="Metraxia website"><LogoM /></Link>
+            <div className="ax-nav">
+              {nav.map(([id, ic, label, off]) => (
+                <button key={id} type="button" className={sc === id || (id === 'home' && sc !== 'live' && sc !== 'mandate') ? 'on' : ''} aria-label={label} title={label} aria-disabled={off ? 'true' : undefined} onClick={() => (off ? null : app.go(id))}><AI n={ic} size={24} /></button>
+              ))}
+            </div>
+            <Link to="/safety" className="ax-shield" aria-label="Safety"><AI n="shield" size={26} /></Link>
+            <button type="button" className={'ax-wallet' + (app.saved.address ? ' on' : '')} aria-label={app.saved.address ? 'Disconnect wallet' : 'Connect wallet'} onClick={() => { if (!app.saved.address) setModal(true); else if (window.confirm('Disconnect this wallet? Your setup on this device will be cleared.')) app.disconnect(); }}><AI n="wallet" size={28} /></button>
+          </aside>
+
+          <button type="button" className="ax-back" aria-label="Back" aria-disabled={sc === 'connect' ? 'true' : undefined} onClick={() => (sc === 'connect' ? null : app.back())}><AI n="back" size={26} /></button>
+
+          <section className="ax-main">{
+            sc === 'connect' ? <Connect openModal={() => setModal(true)} />
+            : sc === 'eligibility' ? <Eligibility app={app} />
+            : sc === 'account' ? <Account app={app} />
+            : sc === 'fund' ? <Fund app={app} />
+            : sc === 'mandate' ? <Mandate app={app} text={text} setText={setText} compiled={compiled} setCompiled={setCompiled} taRef={taRef} confirm={confirm} />
+            : sc === 'live' ? <Live sd={sd} />
+            : <Home app={app} d={d} st={st} />
+          }</section>
+
+          <section className="ax-bottom">
+            <div className="ax-list">
+              {setup >= 0 || !market ? (
+                <>
+                  <h3>Your setup</h3>
+                  <ol>{STEPS.map(([id, label], i) => (
+                    <li key={id} className={app.done[i] ? 'done' : i === app.firstOpen ? 'cur' : ''}><span>{app.done[i] ? <AI n="check" size={16} /> : i + 1}</span>{label}</li>
+                  ))}</ol>
+                </>
+              ) : sc === 'live' ? (
+                <>
+                  <div className="ax-lh"><h3>Market tape</h3><small>Large trades on Base</small></div>
+                  <ul className="ax-tape">
+                    {(tape?.trades ?? []).slice(0, 3).map((t) => (
+                      <li key={t.tx ?? t.time + t.ticker}><span className="logo-badge"><Mark ticker={t.ticker} size={20} /></span><b>{t.ticker} {t.side}<small>{compactUsd(t.usd)}{t.venue ? `, ${t.venue}` : ''}</small></b><em>{ago(t.time)}</em></li>
+                    ))}
+                    {!(tape?.trades ?? []).length && <li className="none">{tape ? 'No large trades right now' : 'Loading…'}</li>}
+                  </ul>
+                </>
+              ) : (
+                <>
+                  <h3>Today</h3>
+                  <ul className="ax-today"><li><AI n="shieldCheck" size={20} />Trades checked<b>{d.total}</b></li><li><AI n="x" size={20} />Blocked<b>{d.blocked}</b></li><li><AI n="pulse" size={20} />Waiting for you<b>{d.waiting}</b></li></ul>
+                </>
+              )}
+            </div>
+            <div className="ax-checks">
+              <div className="ax-chh"><span>Trade checks</span>{market ? null : <em>Ready</em>}</div>
+              <div className="ax-chips">{CHIPS.map((c) => <span key={c}>{c}</span>)}</div>
+              <div className="ax-dash"><i /><i /><i /><i /><i /></div>
+            </div>
+          </section>
+
+          <aside className="ax-side">
+            <div className="ax-pill">{market ? <><AI n={sd && sd.marketOpen ? 'sun' : 'moon'} size={20} />{sd ? (sd.marketOpen ? 'Market open' : 'Market closed') : 'Market'}</> : app.saved.address ? <><i className="ax-dot" /><code>{shortAddr(app.saved.address)}</code></> : <><AI n="wallet" size={20} />Not connected</>}</div>
+            <div className="ax-stack">
+              {cards.map(([ic, t, s], i) => (
+                <div key={t} className={'ax-card c' + i}>
+                  <span><AI n={ic} size={20} /></span><div><b>{t}</b><small>{s}</small></div>
+                  {i === 2 && <button type="button" className={'ax-cta' + (cta.outline ? ' outline' : '')} disabled={cta.disabled} onClick={cta.onClick}>{cta.label}</button>}
+                </div>
+              ))}
+            </div>
+            <Link to="/safety" className="ax-rec">
+              <span className="ax-recp">Receipts</span><span className="ax-arrow"><AI n="arrowUR" size={20} /></span>
+              <div className="ax-paper2"><b>{latest ? `Receipt ${latest.r.seq}` : 'No receipts yet'}</b><i /><i /><small><AI n="shield" size={16} />{latest ? 'Signed' : 'None yet'}</small></div>
+            </Link>
+          </aside>
+        </div>
+        {modal && <WalletModal app={app} onClose={() => setModal(false)} />}
+      </div>
+      <footer className="foot">
+        <Link to="/safety" className="foot-pill"><Icon name="shield" size={18} /> Privacy policy</Link>
+        <Link to="/safety" className="foot-pill">Terms</Link>
+        <Link to="/safety" className="foot-pill"><Icon name="power" size={18} /> Kill switch</Link>
+        <span className="foot-note">Not investment advice</span>
+      </footer>
+    </div>
+  );
+}
