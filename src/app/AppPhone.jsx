@@ -34,7 +34,7 @@ function SignSheet({ Ic, app, item, stocks, st, onClose }) {
         </div>
         <p className="ap-note"><Ic n="shield" s={18} /><span>{st && !st.empty && st.mandateVersion !== undefined ? `Mandate v${st.mandateVersion}. ` : ''}The agent only proposes and holds no signing key. Only you can sign this exact trade. Decision hash {item.tradeHash.slice(0, 10)}…{item.tradeHash.slice(-6)}</span></p>
         {app.error && <p className="ap-err" role="alert">{app.error}</p>}
-        <button type="button" className="btn main" disabled={sent || expired || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.busy === 'approve' ? 'Waiting for your wallet…' : app.saved.kind === 'passkey' ? 'Sign with Passkey' : 'Sign with wallet'}</button>
+        <button type="button" className="btn main" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : app.saved.kind === 'passkey' ? 'Sign with Passkey' : 'Sign with wallet'}</button>
         <button type="button" className="btn ghost" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button>
         {!sent && <p className="ap-note" style={{ background: 'none', padding: 0 }}>Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
       </div>
@@ -55,6 +55,8 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const [a, setA] = useState(false);
   const [b, setB] = useState(false);
   const [tab, setTab] = useState('All');
+  const [addrOpen, setAddrOpen] = useState(false);
+  const [addr, setAddr] = useState('');
   const [list] = useState(countryList);
   const taRef = useRef(null);
   const sc = app.screen;
@@ -86,13 +88,11 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   ];
   const Err = () => (app.error ? <p className="ap-err" role="alert">{app.error}</p> : null);
   const Addr = ({ v }) => (<div className="ap-addr"><code>{v}</code><button type="button" onClick={() => copy(v)}>Copy</button></div>);
-  const ready = app.paper || Boolean(app.agentAddress);
-  const funded = app.paper || (app.balance !== null && app.balance > 0);
 
   const rows = tab === 'Movers' ? [...stocks].sort((x, y) => Math.abs(y.change24h ?? 0) - Math.abs(x.change24h ?? 0)).slice(0, 3) : tab === 'Held' ? [] : stocks;
 
   return (
-    <section className="screen" aria-label="App">
+    <section className={'screen' + (kit.wide ? ' on' : '')} aria-label="App">
       <Hero k="overview">
         <span className="chip">{stepNo ? <><Ic n="shield" s={16} />Step {stepNo} of {STEPS.length}</> : <><span className="dot" />{app.saved.address ? shortAddr(app.saved.address) : 'Not connected'}</>}</span>
         <h1 className="h1 lg">{title}</h1>
@@ -133,8 +133,8 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
           <div className="tile ap-form">
             {app.agentAddress ? (<><h3>Your agent's account</h3><p>Your engine trades from this account on Base. Nothing moves without your signature over your limits.</p><Addr v={app.agentAddress} /></>)
               : app.paper ? (<><h3>Paper mode</h3><p>Your engine trades a paper balance with simulated fills on real Base token data. No account is needed and no real money moves.</p></>)
-              : (<><h3>Waiting for your engine</h3><p>Start your engine and it reports its account here. Nothing is made up.</p></>)}
-            <button type="button" className="btn main" disabled={!ready} onClick={app.finishAccount}>Continue</button>
+              : (<><h3>Waiting for your engine</h3><p>Start your engine and it reports its account here. Nothing is made up. You can continue now and come back to this later.</p></>)}
+            <button type="button" className="btn main" onClick={app.finishAccount}>Continue</button>
           </div>
         )}
 
@@ -142,8 +142,8 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
           <div className="tile ap-form">
             {app.agentAddress ? (<><h3>Add USDC on Base</h3><p>Send USDC on the Base network only.</p><Addr v={app.agentAddress} /><p className="ap-bal">USDC balance <b>{app.balance === null ? '—' : money(app.balance)}</b></p></>)
               : app.paper ? (<><h3>Paper balance</h3><p>Paper mode has nothing to fund. Real funding applies once your engine runs with a real account.</p></>)
-              : (<><h3>No account yet</h3><p>Your engine has not reported an account, so there is nothing to fund.</p></>)}
-            <button type="button" className="btn main" disabled={!funded} onClick={app.finishFund}>Continue</button>
+              : (<><h3>No account yet</h3><p>Your engine has not reported an account, so there is nothing to fund yet. You can continue now.</p></>)}
+            <button type="button" className="btn main" onClick={app.finishFund}>Continue</button>
           </div>
         )}
 
@@ -248,7 +248,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
         <p className="foot">Not investment advice</p>
       </div>
 
-      {signItem && createPortal(<SignSheet Ic={Ic} app={app} item={signItem} stocks={stocks} st={st} onClose={() => setSignItem(null)} />, document.querySelector('.phone') || document.body)}
+      {signItem && createPortal(<SignSheet Ic={Ic} app={app} item={signItem} stocks={stocks} st={st} onClose={() => setSignItem(null)} />, document.querySelector('.phone, .wide') || document.body)}
       {modal && createPortal(
         <div className="ap-over" role="dialog" aria-modal="true" aria-label="Connect wallet" onClick={() => setModal(false)}>
           <div className="ap-sheet" onClick={(e) => e.stopPropagation()}>
@@ -261,11 +261,19 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
                 </button>
               ))}
             </div>
+            <button type="button" className="ap-paste" onClick={() => setAddrOpen(!addrOpen)}>Paste your wallet address (view only)</button>
+            {addrOpen && (
+              <div className="ap-addrin">
+                <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="0x…" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Wallet address" />
+                <button type="button" className="btn main" onClick={() => { if (app.useAddress(addr)) setModal(false); }}>Use address</button>
+                <p>View only. Signing is done on your phone with the same wallet.</p>
+              </div>
+            )}
             <Err />
             <p className="ap-note"><Ic n="shield" s={18} /><span><b>Connecting is read-only.</b> Metraxia cannot move your funds without your signature and the limits you set.</span></p>
           </div>
         </div>,
-        document.querySelector('.phone') || document.body,
+        document.querySelector('.phone, .wide') || document.body,
       )}
     </section>
   );

@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import './wide.css';
+import './wideapp.css';
 import { describe, useEngineState, useReceipts, useStocks, useTape } from './data.js';
-import { Brand, Ic, initialTheme, navigate } from './phoneKit.jsx';
+import { Brand, Hero as KitHero, Ic, initialTheme, navigate } from './phoneKit.jsx';
+import AppPhone from './app/AppPhone.jsx';
+import { useApp } from './app/useApp.js';
+import { shortAddr } from './app/wallet.js';
 import { HowItWorks, LiveActivity, Overview, Safety } from './screens.jsx';
 import { useRoute } from './ui.jsx';
 
@@ -11,7 +15,8 @@ const TABS = [['overview', '/', 'Overview'], ['how-it-works', '/how-it-works', '
 
 export default function Wide() {
   const route = useRoute().replace(/\/+$/, '') || '/';
-  const screen = ROUTES[route] ?? 'overview';
+  const inApp = route.startsWith('/app');
+  const screen = inApp ? 'app' : (ROUTES[route] ?? 'overview');
   const [theme, setTheme] = useState(initialTheme);
   const [sheet, setSheet] = useState(false);
   const [tick, setTick] = useState(0);
@@ -24,9 +29,12 @@ export default function Wide() {
   const d = describe(rec?.receipts ?? []);
   const halted = st && !st.empty ? st.halted : undefined;
   const isHalted = halted === true;
+  const app = useApp({ stocks: sd?.stocks ?? [], st });
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyAddr = () => { try { navigator.clipboard.writeText(app.saved.address); } catch (e) { /* ignore */ } setCopied(true); setTimeout(() => setCopied(false), 1600); };
 
   const go = (path, anchorId) => {
-    if (path.startsWith('/app')) { window.location.assign(path); return; }
     setAnchor(anchorId || null);
     setSheet(false);
     navigate(path);
@@ -51,7 +59,11 @@ export default function Wide() {
       <div className="br">
         <button type="button" className="ghost" onClick={() => go('/how-it-works')}>Docs <Ic n="ext" s={22} /></button>
         <button type="button" className="roundbtn" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Ic n={theme === 'dark' ? 'sun' : 'moon'} s={30} /></button>
-        <button type="button" className="launch" onClick={() => go('/app')}>Launch app <Ic n="up" s={28} /></button>
+        {inApp ? (
+          <button type="button" className="launch" aria-label={app.saved.address ? 'Copy your wallet address' : 'Connect wallet'} onClick={() => (app.saved.address ? copyAddr() : setWalletOpen(true))}>{app.saved.address ? (copied ? 'Address copied' : shortAddr(app.saved.address)) : 'Connect wallet'}</button>
+        ) : (
+          <button type="button" className="launch" onClick={() => go('/app')}>Launch app <Ic n="up" s={28} /></button>
+        )}
       </div>
     </div>
   );
@@ -62,7 +74,12 @@ export default function Wide() {
       <div className={'canvas' + (sheet ? ' sheet-open' : '') + (isHalted ? ' halted' : '')}>
         <div className="nav">
           <nav className="navpill" aria-label="Main">
-            {TABS.map(([id, path, label]) => <button key={id} type="button" className="nt" aria-current={screen === id ? 'page' : undefined} onClick={() => go(path)}>{label}</button>)}
+            {inApp ? (
+              <>
+                {[['home', 'Home'], ['live', 'Live'], ['mandate', 'Mandate']].map(([id, label]) => <button key={id} type="button" className="nt" aria-current={(id === 'home' ? app.screen !== 'live' && app.screen !== 'mandate' : app.screen === id) ? 'page' : undefined} onClick={() => app.go(id)}>{label}</button>)}
+                <button type="button" className="nt" onClick={() => go('/')}>Exit app</button>
+              </>
+            ) : TABS.map(([id, path, label]) => <button key={id} type="button" className="nt" aria-current={screen === id ? 'page' : undefined} onClick={() => go(path)}>{label}</button>)}
           </nav>
           <button type="button" className="killround" aria-label="Kill switch, halt all trading" onClick={openKill}><Ic n="power" s={42} /></button>
         </div>
@@ -70,6 +87,7 @@ export default function Wide() {
         {screen === 'overview' && <div className="screen on"><Overview go={go} d={d} halted={isHalted} ctx={ctx} /></div>}
         {screen === 'how-it-works' && <div className="screen on"><HowItWorks go={go} ctx={ctx} /></div>}
         {screen === 'live-activity' && <div className="screen on"><LiveActivity sd={sd} d={d} tape={tape} ctx={ctx} /></div>}
+        {screen === 'app' && <div className="screen on"><AppPhone kit={{ Ic, wide: true, Hero: (props) => <KitHero {...props} wide brand={brand} /> }} go={go} app={app} modal={walletOpen} setModal={setWalletOpen} sd={sd} rec={rec} tape={tape} st={st} /></div>}
         {screen === 'safety' && <div className="screen on"><Safety d={d} st={st} halted={halted} onKill={openKill} ctx={ctx} /></div>}
 
         <div className="scrim" onClick={() => setSheet(false)} />

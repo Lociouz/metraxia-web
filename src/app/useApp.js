@@ -43,6 +43,18 @@ export function useApp({ stocks, st }) {
     if (i > 0) go(STEPS[i - 1][0]); else go('home');
   };
 
+  // View-only: paste a wallet address (for a laptop that cannot open a wallet). Signing is then done on a phone.
+  const useAddress = (raw) => {
+    const addr = String(raw || '').trim();
+    if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) { setError('That is not a wallet address. It starts with 0x and is 42 characters long.'); return false; }
+    setError(''); setSession(null);
+    patch({ address: addr, kind: 'watch' });
+    setView(null);
+    return true;
+  };
+  const viewOnly = saved.kind === 'watch' && !session;
+  const VIEW_ONLY = 'This device is view-only. Sign on your phone with the same wallet, then come back here.';
+
   const connect = async (kind) => {
     setError(''); setBusy(kind);
     try {
@@ -71,6 +83,7 @@ export function useApp({ stocks, st }) {
   const confirmMandate = async (text, summary) => {
     setError(''); setBusy('sign');
     try {
+      if (viewOnly) throw new Error(VIEW_ONLY);
       let s = session;
       if (!s) s = await walletConnect(saved.kind || 'browser');
       if (s.address.toLowerCase() !== String(saved.address).toLowerCase()) throw new Error('The connected wallet is not the owner wallet. Reconnect the owner wallet.');
@@ -96,6 +109,7 @@ export function useApp({ stocks, st }) {
   const signApproval = async (item) => {
     setError(''); setBusy('approve');
     try {
+      if (viewOnly) throw new Error(VIEW_ONLY);
       let s = session;
       if (!s) s = await walletConnect(saved.kind || 'browser');
       if (s.address.toLowerCase() !== String(saved.address).toLowerCase()) throw new Error('The connected wallet is not the owner wallet. Reconnect the owner wallet.');
@@ -113,6 +127,15 @@ export function useApp({ stocks, st }) {
   };
 
   useEffect(() => {
+    if (!saved.address || saved.mandate) return undefined;
+    let alive = true;
+    fetch(`/api/mandate?address=${saved.address}`).then((r) => r.json()).then((m) => {
+      if (alive && m && !m.empty && m.text) patch({ mandate: { text: m.text, summary: [], signature: m.signature, at: new Date(m.receivedAt || Date.now()).toISOString(), delivered: true } });
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [saved.address, saved.mandate, patch]);
+
+  useEffect(() => {
     if (!agentAddress) { setBalance(null); return undefined; }
     let alive = true;
     const run = () => usdcBalance(agentAddress).then((b) => { if (alive) setBalance(b); }).catch(() => { if (alive) setBalance(null); });
@@ -121,7 +144,7 @@ export function useApp({ stocks, st }) {
     return () => { alive = false; clearInterval(t); };
   }, [agentAddress]);
 
-  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed };
+  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly };
 }
 
 export const COUNTRIES = 'AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI KH CM CA CV CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW'.split(' ');

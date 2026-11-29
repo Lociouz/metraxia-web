@@ -16,7 +16,7 @@ function modeFor() {
   const w = window.innerWidth;
   if (w < PHONE_MAX) return 'phone';
   const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  if (w <= WIDE_MAX && touch && !window.location.pathname.startsWith('/app')) return 'wide';
+  if (w <= WIDE_MAX && touch) return 'wide';
   return 'desk';
 }
 

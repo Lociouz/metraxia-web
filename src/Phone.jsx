@@ -34,6 +34,8 @@ export default function Phone() {
   const app = useApp({ stocks: sd?.stocks ?? [], st });
   const [walletOpen, setWalletOpen] = useState(false);
   const [fabSheet, setFabSheet] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyAddr = () => { try { navigator.clipboard.writeText(app.saved.address); } catch (e) { /* ignore */ } setCopied(true); setTimeout(() => setCopied(false), 1600); };
   const fabRef = useRef(null);
   const inApp = screen === 'app';
 
@@ -87,7 +89,7 @@ export default function Phone() {
           <button type="button" className="iconbtn" aria-label="Open menu" aria-expanded={drawer} aria-controls="mx-drawer" onClick={() => setDrawer(true)}><Ic n="menu" /></button>
           <button type="button" className="brand" aria-label="Metraxia, go to overview" onClick={() => go('/')}><Brand id="a" />Metraxia</button>
           {inApp ? (
-            <button type="button" className="launch" onClick={() => (app.saved.address ? app.go('home') : setWalletOpen(true))}>{app.saved.address ? <><span className="dot" />{shortAddr(app.saved.address)}</> : 'Connect wallet'}</button>
+            <button type="button" className="launch" aria-label={app.saved.address ? 'Copy your wallet address' : 'Connect wallet'} onClick={() => (app.saved.address ? copyAddr() : setWalletOpen(true))}>{app.saved.address ? (copied ? 'Address copied' : <><span className="dot" />{shortAddr(app.saved.address)}</>) : 'Connect wallet'}</button>
           ) : (
             <button type="button" className="launch" onClick={() => go('/app')}>Launch app <Ic n="up" s={16} /></button>
           )}

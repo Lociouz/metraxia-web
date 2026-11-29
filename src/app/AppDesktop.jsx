@@ -35,6 +35,8 @@ function WalletModal({ app, onClose }) {
     ['browser', 'Browser wallet', 'MetaMask, Rabby and other extension wallets', 'wallet'],
     ['walletconnect', 'WalletConnect', 'Scan with a mobile wallet', 'sparkle'],
   ];
+  const [addrOpen, setAddrOpen] = useState(false);
+  const [addr, setAddr] = useState('');
   const pick = async (k) => {
     if (k === 'walletconnect') { app.setError('WalletConnect is not set up yet. Pick another option.'); return; }
     if (await app.connect(k)) onClose();
@@ -58,6 +60,14 @@ function WalletModal({ app, onClose }) {
             </button>
           ))}
         </div>
+        <button type="button" className="ax-paste" onClick={() => setAddrOpen(!addrOpen)}><AI n="key" size={20} />Paste your wallet address (view only)</button>
+        {addrOpen && (
+          <div className="ax-addrin">
+            <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="0x…" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Wallet address" />
+            <button type="button" onClick={() => { if (app.useAddress(addr)) onClose(); }}>Use address</button>
+            <p>View only. Copy the address from your phone. Signing (your mandate and approvals) is done on your phone with the same wallet.</p>
+          </div>
+        )}
         {app.error && <p className="ax-err" role="alert">{app.error}</p>}
         <div className="ax-note"><AI n="shieldCheck" size={22} /><p><b>Connecting is read-only.</b> Metraxia cannot move your funds without your signature and the limits you set.</p></div>
         <p className="ax-terms">By connecting you agree to the <Link to="/safety">Terms</Link> and <Link to="/safety">Privacy policy</Link></p>
@@ -258,7 +268,7 @@ function SignModal({ app, item, stocks, st, onClose }) {
         </div>
         <p className="ax-fine">Your signature covers this exact trade hash. It cannot release any other trade.</p>
         {app.error && <p className="ax-err" role="alert">{app.error}</p>}
-        <button type="button" className="ax-signbtn" disabled={sent || expired || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.busy === 'approve' ? 'Waiting for your wallet…' : passkey ? 'Sign with Passkey' : 'Sign with wallet'}</button>
+        <button type="button" className="ax-signbtn" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : passkey ? 'Sign with Passkey' : 'Sign with wallet'}</button>
         <div className="ax-sign2"><button type="button" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button></div>
         {!sent && <p className="ax-fine">Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
       </div>
