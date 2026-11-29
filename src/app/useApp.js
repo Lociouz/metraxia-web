@@ -23,6 +23,7 @@ export function useApp({ stocks, st }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [balance, setBalance] = useState(null);
+  const [signed, setSigned] = useState({});
 
   const patch = useCallback((p) => setSaved((s) => { const n = { ...s, ...p }; write(n); return n; }), []);
 
@@ -91,6 +92,26 @@ export function useApp({ stocks, st }) {
     } finally { setBusy(''); }
   };
 
+  const pending = live && Array.isArray(live.pending) ? live.pending : [];
+  const signApproval = async (item) => {
+    setError(''); setBusy('approve');
+    try {
+      let s = session;
+      if (!s) s = await walletConnect(saved.kind || 'browser');
+      if (s.address.toLowerCase() !== String(saved.address).toLowerCase()) throw new Error('The connected wallet is not the owner wallet. Reconnect the owner wallet.');
+      setSession(s);
+      const message = `Metraxia approval\n${item.tradeHash}`;
+      const signature = await signText(s, message);
+      const r = await fetch('/api/approvals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: s.address, tradeHash: item.tradeHash, message, signature }) });
+      if (!r.ok) throw new Error('Signed, but the site could not store it. Try again.');
+      setSigned((m) => ({ ...m, [item.tradeHash]: Date.now() }));
+      return true;
+    } catch (e) {
+      setError(String(e && e.message ? e.message : e));
+      return false;
+    } finally { setBusy(''); }
+  };
+
   useEffect(() => {
     if (!agentAddress) { setBalance(null); return undefined; }
     let alive = true;
@@ -100,7 +121,7 @@ export function useApp({ stocks, st }) {
     return () => { alive = false; clearInterval(t); };
   }, [agentAddress]);
 
-  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live };
+  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed };
 }
 
 export const COUNTRIES = 'AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI KH CM CA CV CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW'.split(' ');

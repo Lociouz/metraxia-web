@@ -1,15 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-// Desktop: the whole site is ONE screen that never scrolls. It is laid out on a canvas
-// that exactly fills the window, and scaled down on small screens so everything fits.
-// Phone (under 900px wide): its own layout (Phone.jsx + phone.css) that scrolls normally.
-// The two layouts load different stylesheets, so only the one that is needed is loaded.
+// Three layouts, chosen when the page loads:
+//  phone: under 700px wide. Its own stacked layout (Phone.jsx + phone.css) that scrolls.
+//  wide:  a touch screen up to 1100px wide, which is a phone with "Desktop site" on, or a tablet.
+//         Your Desktop-site design (Wide.jsx + wide.css) that scrolls.
+//  desk:  everything else. One screen that never scrolls, scaled to fit the window (App.jsx + styles.css).
+// The layouts use different stylesheets, so only the one that is needed is loaded.
 const DESIGN_WIDTH = 1560;
 const DESIGN_HEIGHT = 1000;
-const PHONE_MAX = 900;
+const PHONE_MAX = 700;
+const WIDE_MAX = 1100;
 
-const isPhone = () => window.innerWidth < PHONE_MAX;
+function modeFor() {
+  const w = window.innerWidth;
+  if (w < PHONE_MAX) return 'phone';
+  const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  if (w <= WIDE_MAX && touch && !window.location.pathname.startsWith('/app')) return 'wide';
+  return 'desk';
+}
 
 function measure() {
   const w = window.innerWidth;
@@ -35,20 +44,23 @@ function Fit({ children }) {
 
 async function boot() {
   const root = createRoot(document.getElementById('root'));
-  const phoneAtStart = isPhone();
-  if (phoneAtStart) {
+  const mode = modeFor();
+  if (mode === 'phone') {
     const { default: Phone } = await import('./Phone.jsx');
     root.render(<Phone />);
+  } else if (mode === 'wide') {
+    const { default: Wide } = await import('./Wide.jsx');
+    root.render(<Wide />);
   } else {
     await import('./styles.css');
     const { default: App } = await import('./App.jsx');
     root.render(<Fit><App /></Fit>);
   }
-  // Crossing the phone/desktop line (rotating a tablet, resizing the window) reloads the page,
+  // If the screen or the page moves into another layout (rotating a tablet, opening the app), reload
   // so the right layout and stylesheet are loaded.
-  window.addEventListener('resize', () => {
-    if (isPhone() !== phoneAtStart) window.location.reload();
-  });
+  const check = () => { if (modeFor() !== mode) window.location.reload(); };
+  window.addEventListener('resize', check);
+  window.addEventListener('popstate', check);
 }
 
 boot();

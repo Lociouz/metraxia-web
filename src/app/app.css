@@ -188,3 +188,39 @@
 .ax-note p { font-size: 16px; line-height: 1.35; color: #2a0f18; }
 .ax-terms { text-align: center; font-size: 15px; color: #7d6a6a; }
 .ax-terms a { text-decoration: underline; }
+
+/* positions on the portfolio */
+.ax-pos { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.ax-prow { flex: 1; max-height: 76px; display: grid; grid-template-columns: 54px minmax(0, 1.4fr) 1fr 1.6fr auto; align-items: center; gap: 14px; padding: 0 22px 0 14px; border-radius: 34px; background: rgba(40,6,20,.55); border: 1px solid rgba(255,199,161,.12); font-size: 19px; }
+.ax-prow .logo-badge { width: 46px; height: 46px; }
+.ax-prow b { display: grid; font: 700 19px var(--head); }
+.ax-prow small { font: 400 14px var(--body); color: #ffcfae; }
+.ax-bar2 { height: 10px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; }
+.ax-bar2 i { display: block; height: 100%; border-radius: 6px; background: #f2a982; }
+.ax-prow em { font-style: normal; font-size: 16px; color: #ffcfae; min-width: 56px; text-align: right; }
+
+/* sign to approve */
+.ax-sign { width: min(700px, 94%); gap: 10px; padding: 24px 30px 18px; }
+.ax-trade { display: grid; grid-template-columns: 62px 1fr auto; gap: 4px 14px; align-items: center; padding: 16px 20px; border-radius: 28px; background: #fddcb2; }
+.ax-trade .logo-badge { width: 58px; height: 58px; }
+.ax-trade b { display: block; font: 700 25px var(--head); }
+.ax-trade small { display: block; font-size: 14px; color: #6b5058; }
+.ax-amt { text-align: right; }
+.ax-amt b { font-size: 28px; }
+.ax-trade p { grid-column: 1 / 4; font-size: 14px; color: #5a3f46; margin-top: 4px; }
+.ax-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.ax-tags span { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 20px; background: #5e0f29; color: #ffd9c0; font: 600 14px var(--head); }
+.ax-hash { position: relative; padding: 8px 52px 8px 16px; border-radius: 22px; background: #f1e2d8; display: grid; }
+.ax-hash small { font-size: 12.5px; color: #7d6a6a; }
+.ax-hash code { font: 600 15.5px ui-monospace, Menlo, monospace; color: #3a0a1b; }
+.ax-hash button { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: #5e0f29; cursor: pointer; }
+.ax-who { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ax-who div { padding: 12px 16px; border-radius: 22px; background: #f1e2d8; color: #6b5058; display: grid; gap: 2px; }
+.ax-who div.you { background: #fff; border: 2px solid #5e0f29; color: var(--ink); }
+.ax-who b { display: inline-flex; align-items: center; gap: 8px; font: 700 17px var(--head); }
+.ax-who small { font-size: 13.5px; line-height: 1.35; }
+.ax-fine { font-size: 13.5px; line-height: 1.35; color: #6b5058; }
+.ax-signbtn { height: 62px; border: 0; border-radius: 34px; background: linear-gradient(180deg, #7d1636, #4a0d22); color: #ffd9c0; font: 700 19px var(--head); cursor: pointer; }
+.ax-signbtn:disabled { opacity: .65; cursor: default; }
+.ax-sign2 { display: flex; justify-content: center; }
+.ax-sign2 button { height: 40px; padding: 0 22px; border: 0; background: none; color: #6b5058; font: 600 16px var(--head); cursor: pointer; }

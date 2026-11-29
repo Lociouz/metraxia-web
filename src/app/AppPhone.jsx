@@ -4,19 +4,51 @@ import './phoneapp.css';
 import { Mark } from '../ui.jsx';
 import { ago, compactUsd, describe, money, pct } from '../data.js';
 import { DEFAULT_MANDATE_TEXT } from './compile.js';
-import { CHIPS, STEPS, countryList, useApp } from './useApp.js';
+import { CHIPS, STEPS, countryList } from './useApp.js';
+import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
 
 const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* ignore */ } };
 const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
 
+
+function SignSheet({ Ic, app, item, stocks, st, onClose }) {
+  const s = stocks.find((x) => String(x.address).toLowerCase() === String(item.token).toLowerCase()) || stocks.find((x) => x.ticker === item.symbol);
+  const price = s ? (s.dexPrice ?? s.refPrice) : undefined;
+  const units = price ? item.amountUsd / price : undefined;
+  const left = useCountdown(item.expiresAt);
+  const sent = Boolean(app.signed[item.tradeHash]);
+  const expired = left === 'Expired';
+  return (
+    <div className="ap-over" role="dialog" aria-modal="true" aria-label="Sign to approve" onClick={onClose}>
+      <div className="ap-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="grab" />
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div><h2>Sign to approve</h2><p className="sub">{item.reasons && item.reasons[0] ? item.reasons[0] : 'This trade needs your signature.'}</p></div>
+          <button type="button" className="iconbtn ap-x" aria-label="Close" onClick={onClose}><Ic n="close" /></button>
+        </div>
+        <div className="ap-trade">
+          <b>{String(item.side).replace(/^./, (c) => c.toUpperCase())} {units ? units.toFixed(units < 10 ? 2 : 1) + ' ' : ''}{item.symbol ?? (s && s.ticker) ?? 'token'}</b>
+          <b>{money(item.amountUsd)}</b>
+          <small>{price ? `about ${money(price)} each. ` : ''}{item.limitPrice ? `Limit ${money(item.limitPrice)}. ` : ''}Expires in {left}</small>
+        </div>
+        <p className="ap-note"><Ic n="shield" s={18} /><span>{st && !st.empty && st.mandateVersion !== undefined ? `Mandate v${st.mandateVersion}. ` : ''}The agent only proposes and holds no signing key. Only you can sign this exact trade. Decision hash {item.tradeHash.slice(0, 10)}…{item.tradeHash.slice(-6)}</span></p>
+        {app.error && <p className="ap-err" role="alert">{app.error}</p>}
+        <button type="button" className="btn main" disabled={sent || expired || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.busy === 'approve' ? 'Waiting for your wallet…' : app.saved.kind === 'passkey' ? 'Sign with Passkey' : 'Sign with wallet'}</button>
+        <button type="button" className="btn ghost" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button>
+        {!sent && <p className="ap-note" style={{ background: 'none', padding: 0 }}>Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
+      </div>
+    </div>
+  );
+}
+
 /** The app, phone layout. `kit` carries the phone shell's icons and header so the look stays identical. */
-export default function AppPhone({ kit, go, sd, rec, tape, st }) {
-  const { Ic, Hero, CUTS } = kit;
+export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape, st }) {
+  const { Ic, Hero } = kit;
   const d = describe(rec?.receipts ?? []);
   const stocks = sd?.stocks ?? [];
-  const app = useApp({ stocks, st });
-  const [modal, setModal] = useState(false);
+  const h = holdings(st && !st.empty ? st.paper : null, stocks);
+  const [signItem, setSignItem] = useState(null);
   const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
   const [compiled, setCompiled] = useState(null);
   const [region, setRegion] = useState(app.saved.region ?? '');
@@ -61,7 +93,7 @@ export default function AppPhone({ kit, go, sd, rec, tape, st }) {
 
   return (
     <section className="screen" aria-label="App">
-      <Hero cut={CUTS.overview}>
+      <Hero k="overview">
         <span className="chip">{stepNo ? <><Ic n="shield" s={16} />Step {stepNo} of {STEPS.length}</> : <><span className="dot" />{app.saved.address ? shortAddr(app.saved.address) : 'Not connected'}</>}</span>
         <h1 className="h1 lg">{title}</h1>
         <p className="lede">{lede}</p>
@@ -142,10 +174,19 @@ export default function AppPhone({ kit, go, sd, rec, tape, st }) {
         {sc === 'home' && (
           <>
             <div className="grid2">
-              <div className="tile stat"><span className="k">Portfolio value</span><b className="v">{money(d.portfolioTotalUsd)}</b><span className="n">{d.portfolioTotalUsd === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
+              <div className="tile stat"><span className="k">Portfolio value</span><b className="v">{money(h ? h.total : d.portfolioTotalUsd)}</b><span className="n">{h ? `${st && st.paperMode ? 'Paper balance. ' : ''}Cash ${money(h.cash)}` : d.portfolioTotalUsd === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
               <div className="tile dark stat"><span className="k">Trades checked</span><b className="v">{d.total}</b><div className="legend"><span><i style={{ background: '#7be0b0' }} />{d.passed} passed</span><span><i style={{ background: '#ff6b7f' }} />{d.blocked} blocked</span><span><i style={{ background: '#ffc86b' }} />{d.waiting} waiting</span></div></div>
             </div>
-            <div className="tile" style={{ marginTop: 12 }}><div className="row"><span className="gl sm"><Ic n="lock" /></span><div><h3>Positions</h3><p>Your holdings appear here once your engine reports them. Nothing is estimated.</p></div></div></div>
+            {h && h.rows.length ? (
+              <div className="tile" style={{ marginTop: 12 }}>
+                <h3 style={{ fontSize: 19 }}>Positions</h3>
+                <ul className="ap-pos">{h.rows.map((r) => (
+                  <li key={r.ticker}><span className="gl sm"><Mark ticker={r.ticker} size={20} /></span><div><b>{r.ticker}</b><small>{r.share.toFixed(1)}% of portfolio</small></div><b>{money(r.value)}</b></li>
+                ))}</ul>
+              </div>
+            ) : (
+              <div className="tile" style={{ marginTop: 12 }}><div className="row"><span className="gl sm"><Ic n="lock" /></span><div><h3>Positions</h3><p>Your holdings appear here once your engine holds something. Nothing is estimated.</p></div></div></div>
+            )}
             <div className="tile" style={{ marginTop: 12 }}>
               <div className="row" style={{ justifyContent: 'space-between' }}><h3 style={{ fontSize: 19 }}>Activity</h3>{st && !st.empty && st.mandateVersion !== undefined && <span className="pillchip">Mandate v{st.mandateVersion}</span>}</div>
               {d.items.length === 0 ? <p>No decisions yet. When your engine runs, each decision appears here with its signed receipt.</p> : (
@@ -153,10 +194,10 @@ export default function AppPhone({ kit, go, sd, rec, tape, st }) {
                   <li key={it.r.seq + it.r.hash}><span className={'gl sm ' + (it.waiting ? 'wait' : it.status === 'Approved' ? '' : 'no')}><Ic n={it.waiting ? 'pulse' : it.status === 'Approved' ? 'check' : 'close'} /></span><div><b>{it.waiting ? 'Escalated' : it.status}</b><p>{it.text}</p></div><time>{since(it.ts)}</time></li>
                 ))}</ul>
               )}
-              {d.waiting > 0 && <button type="button" className="btn ghost" style={{ marginTop: 12 }} aria-disabled="true">Sign to approve</button>}
+              {app.pending.length > 0 && <button type="button" className="btn main" style={{ marginTop: 12, width: '100%' }} onClick={() => setSignItem(app.pending[0])}>Sign to approve: {app.pending[0].symbol ?? 'trade'} {app.pending[0].side}, {money(app.pending[0].amountUsd)}</button>}
             </div>
             <div className="tile blush ap-form" style={{ marginTop: 12 }}>
-              <div className="ap-bar"><b>Wallet</b><code>{shortAddr(app.saved.address)}</code></div>
+              <div className="ap-bar"><b>Wallet</b><code onClick={() => copy(app.saved.address)} style={{ cursor: 'pointer' }}>{shortAddr(app.saved.address)} · tap to copy</code></div>
               <button type="button" className="btn ghost" onClick={() => { if (window.confirm('Disconnect this wallet? Your setup on this device will be cleared.')) app.disconnect(); }}>Disconnect wallet</button>
             </div>
           </>
@@ -207,6 +248,7 @@ export default function AppPhone({ kit, go, sd, rec, tape, st }) {
         <p className="foot">Not investment advice</p>
       </div>
 
+      {signItem && createPortal(<SignSheet Ic={Ic} app={app} item={signItem} stocks={stocks} st={st} onClose={() => setSignItem(null)} />, document.querySelector('.phone') || document.body)}
       {modal && createPortal(
         <div className="ap-over" role="dialog" aria-modal="true" aria-label="Connect wallet" onClick={() => setModal(false)}>
           <div className="ap-sheet" onClick={(e) => e.stopPropagation()}>

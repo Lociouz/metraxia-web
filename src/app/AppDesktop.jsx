@@ -4,7 +4,9 @@ import { Icon, Link, Mark, Spark } from '../ui.jsx';
 import { ago, compactUsd, describe, money, pct, useEngineState, useReceipts, useStocks, useTape } from '../data.js';
 import { DEFAULT_MANDATE_TEXT } from './compile.js';
 import { CHIPS, STEPS, countryList, useApp } from './useApp.js';
+import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
+import { MASCOT } from '../mascot.js';
 
 /* extra icons for the app */
 const X = {
@@ -20,17 +22,6 @@ function AI({ n, size = 22 }) {
   return X[n] ? (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{X[n]}</svg>
   ) : <Icon name={n} size={size} />;
-}
-
-function LogoM() {
-  return (
-    <svg viewBox="0 0 100 100" aria-hidden="true">
-      <defs><linearGradient id="axm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8a1a3c" /><stop offset="1" stopColor="#4a0d22" /></linearGradient></defs>
-      <circle cx="50" cy="50" r="50" fill="url(#axm)" />
-      <path d="M26 69V36l24 24 24-24v33" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="50" cy="26" r="4.5" fill="#ffc7a1" />
-    </svg>
-  );
 }
 
 const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
@@ -206,15 +197,72 @@ function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) 
   );
 }
 
-function Home({ app, d, st }) {
+function Home({ app, d, st, h }) {
+  const paper = Boolean(h && st && !st.empty && st.paperMode);
+  const value = h ? h.total : d.portfolioTotalUsd;
   return (
     <>
       <div className="ax-head"><h2>Portfolio</h2>{st && !st.empty && st.mandateVersion !== undefined && <span className="ax-step">Mandate v{st.mandateVersion}</span>}</div>
-      <div className="ax-value"><b>{money(d.portfolioTotalUsd)}</b><span>{d.portfolioTotalUsd === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
-      <div className="ax-empty"><AI n="lock" size={26} /><div><b>Positions</b><p>Your holdings appear here once your engine reports them. Nothing is estimated.</p></div></div>
+      <div className="ax-value"><b>{money(value)}</b><span>{h ? `${paper ? 'Paper balance, simulated fills. ' : ''}Cash ${money(h.cash)}` : value === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
+      {h && h.rows.length ? (
+        <div className="ax-pos">
+          {h.rows.slice(0, 4).map((r) => (
+            <div key={r.ticker} className="ax-prow">
+              <span className="logo-badge"><Mark ticker={r.ticker} size={22} /></span>
+              <b>{r.ticker}<small>{String(r.name ?? '').replace(/ ?(Tokenized|tokenized).*$/, '')}</small></b>
+              <b>{money(r.value)}</b>
+              <span className="ax-bar2"><i style={{ width: Math.min(100, r.share * 2.5) + '%' }} /></span>
+              <em>{r.share.toFixed(1)}%</em>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="ax-empty"><AI n="lock" size={26} /><div><b>Positions</b><p>Your holdings appear here once your engine holds something. Nothing is estimated.</p></div></div>
+      )}
       <div className="ax-stats"><div><b>{d.total}</b><span>Trades checked</span></div><div><b>{d.blocked}</b><span>Blocked</span></div><div><b>{d.waiting}</b><span>Waiting for you</span></div></div>
       {app.saved.mandate && <p className="ax-foot">Mandate signed {since(Date.parse(app.saved.mandate.at))}</p>}
     </>
+  );
+}
+
+function SignModal({ app, item, stocks, st, onClose }) {
+  const s = stocks.find((x) => String(x.address).toLowerCase() === String(item.token).toLowerCase()) || stocks.find((x) => x.ticker === item.symbol);
+  const price = s ? (s.dexPrice ?? s.refPrice) : undefined;
+  const units = price ? item.amountUsd / price : undefined;
+  const left = useCountdown(item.expiresAt);
+  const sent = Boolean(app.signed[item.tradeHash]);
+  const expired = left === 'Expired';
+  const passkey = app.saved.kind === 'passkey';
+  return (
+    <div className="ax-modal" role="dialog" aria-modal="true" aria-label="Sign to approve" onClick={onClose}>
+      <div className="ax-mcard ax-sign" onClick={(e) => e.stopPropagation()}>
+        <div className="ax-mhead">
+          <span className="ax-mico"><AI n="shieldCheck" size={26} /></span>
+          <div><h2>Sign to approve</h2><p>{item.reasons && item.reasons[0] ? item.reasons[0] : 'This trade needs your signature.'}</p></div>
+          <button type="button" className="ax-x" aria-label="Close" onClick={onClose}><AI n="x" size={18} /></button>
+        </div>
+        <div className="ax-trade">
+          <span className="logo-badge">{s ? <Mark ticker={s.ticker} size={30} /> : null}</span>
+          <div><b>{String(item.side).replace(/^./, (c) => c.toUpperCase())} {units ? units.toFixed(units < 10 ? 2 : 1) + ' ' : ''}{item.symbol ?? (s && s.ticker) ?? 'token'}</b><small>Tokenized stock on Base</small></div>
+          <div className="ax-amt"><b>{money(item.amountUsd)}</b><small>{price ? `about ${money(price)} each` : ''}</small></div>
+          <p>{item.limitPrice ? `Limit price ${money(item.limitPrice)}  ·  ` : ''}Expires in {left}</p>
+        </div>
+        <div className="ax-tags">
+          {st && !st.empty && st.mandateVersion !== undefined && <span><AI n="doc" size={16} />Mandate v{st.mandateVersion}</span>}
+          <span><AI n="shield" size={16} />Policy verified</span>
+        </div>
+        <div className="ax-hash"><small>Decision hash</small><code>{item.tradeHash.slice(0, 14)}…{item.tradeHash.slice(-8)}</code><button type="button" aria-label="Copy hash" onClick={() => copy(item.tradeHash)}><AI n="copy" size={18} /></button></div>
+        <div className="ax-who">
+          <div><b><AI n="lock" size={18} />Agent</b><small>Proposes only. It holds no signing key.</small></div>
+          <div className="you"><b><AI n="key" size={18} />You</b><small>Only you can sign this trade.</small></div>
+        </div>
+        <p className="ax-fine">Your signature covers this exact trade hash. It cannot release any other trade.</p>
+        {app.error && <p className="ax-err" role="alert">{app.error}</p>}
+        <button type="button" className="ax-signbtn" disabled={sent || expired || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.busy === 'approve' ? 'Waiting for your wallet…' : passkey ? 'Sign with Passkey' : 'Sign with wallet'}</button>
+        <div className="ax-sign2"><button type="button" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button></div>
+        {!sent && <p className="ax-fine">Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
+      </div>
+    </div>
   );
 }
 
@@ -255,6 +303,7 @@ export default function AppDesktop() {
   const stocks = sd?.stocks ?? [];
   const app = useApp({ stocks, st });
   const [modal, setModal] = useState(false);
+  const [signItem, setSignItem] = useState(null);
   const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
   const [compiled, setCompiled] = useState(null);
   const taRef = useRef(null);
@@ -267,6 +316,8 @@ export default function AppDesktop() {
   const apv = first((i) => i.status === 'Approved');
   const blk = first((i) => i.status === 'Blocked');
   const wait = first((i) => i.waiting);
+  const pend = app.pending[0];
+  const h = holdings(st && !st.empty ? st.paper : null, stocks);
 
   let cards; let cta;
   if (sc === 'connect') {
@@ -282,8 +333,8 @@ export default function AppDesktop() {
     cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : 'All rules accepted') : 'Compile your rules']];
     cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
   } else {
-    cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Blocked', blk ? blk.what : 'Nothing yet'], ['pulse', 'Needs you', wait ? wait.what : 'Nothing waiting']];
-    cta = wait ? { label: 'Sign to approve', disabled: true } : { label: 'Live activity', onClick: () => app.go('live') };
+    cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Blocked', blk ? blk.what : 'Nothing yet'], ['pulse', 'Needs you', pend ? `${pend.symbol ?? 'Trade'} ${pend.side}, ${money(pend.amountUsd)}` : wait ? wait.what : 'Nothing waiting']];
+    cta = pend ? { label: 'Sign to approve', onClick: () => setSignItem(pend) } : { label: 'Live activity', onClick: () => app.go('live') };
   }
 
   const latest = d.items[0];
@@ -295,7 +346,7 @@ export default function AppDesktop() {
       <div className="frame ax-frame">
         <div className="ax">
           <aside className="ax-rail" aria-label="App">
-            <Link to="/" className="ax-logo" aria-label="Metraxia website"><LogoM /></Link>
+            <Link to="/" className="ax-logo" aria-label="Metraxia home"><img src={MASCOT} alt="Metraxia mascot" draggable="false" style={{ width: '100%', height: '100%', display: 'block', borderRadius: '50%', objectFit: 'cover' }} /></Link>
             <div className="ax-nav">
               {nav.map(([id, ic, label, off]) => (
                 <button key={id} type="button" className={sc === id || (id === 'home' && sc !== 'live' && sc !== 'mandate') ? 'on' : ''} aria-label={label} title={label} aria-disabled={off ? 'true' : undefined} onClick={() => (off ? null : app.go(id))}><AI n={ic} size={24} /></button>
@@ -314,7 +365,7 @@ export default function AppDesktop() {
             : sc === 'fund' ? <Fund app={app} />
             : sc === 'mandate' ? <Mandate app={app} text={text} setText={setText} compiled={compiled} setCompiled={setCompiled} taRef={taRef} confirm={confirm} />
             : sc === 'live' ? <Live sd={sd} />
-            : <Home app={app} d={d} st={st} />
+            : <Home app={app} d={d} st={st} h={h} />
           }</section>
 
           <section className="ax-bottom">
@@ -351,7 +402,7 @@ export default function AppDesktop() {
           </section>
 
           <aside className="ax-side">
-            <div className="ax-pill">{market ? <><AI n={sd && sd.marketOpen ? 'sun' : 'moon'} size={20} />{sd ? (sd.marketOpen ? 'Market open' : 'Market closed') : 'Market'}</> : app.saved.address ? <><i className="ax-dot" /><code>{shortAddr(app.saved.address)}</code></> : <><AI n="wallet" size={20} />Not connected</>}</div>
+            <div className="ax-pill">{market ? <><AI n={sd && sd.marketOpen ? 'sun' : 'moon'} size={20} />{sd ? (sd.marketOpen ? 'Market open' : 'Market closed') : 'Market'}</> : app.saved.address ? <><i className="ax-dot" /><code title="Click to copy your full address" style={{ cursor: 'pointer' }} onClick={() => copy(app.saved.address)}>{shortAddr(app.saved.address)}</code></> : <><AI n="wallet" size={20} />Not connected</>}</div>
             <div className="ax-stack">
               {cards.map(([ic, t, s], i) => (
                 <div key={t} className={'ax-card c' + i}>
@@ -367,6 +418,7 @@ export default function AppDesktop() {
           </aside>
         </div>
         {modal && <WalletModal app={app} onClose={() => setModal(false)} />}
+        {signItem && <SignModal app={app} item={signItem} stocks={stocks} st={st} onClose={() => setSignItem(null)} />}
       </div>
       <footer className="foot">
         <Link to="/safety" className="foot-pill"><Icon name="shield" size={18} /> Privacy policy</Link>
