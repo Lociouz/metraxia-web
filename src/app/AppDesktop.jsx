@@ -124,53 +124,34 @@ function Eligibility({ app }) {
 }
 
 function Account({ app }) {
-  const ready = app.paper || Boolean(app.agentAddress);
   return (
     <>
-      <Head title="Agent account" step={3} />
+      <Head title="Create smart account" step={3} />
       <div className="ax-paper">
-        {app.agentAddress ? (
-          <>
-            <h3>Your agent's account</h3>
-            <p>Your engine trades from this account on Base. Metraxia never holds your funds, and nothing moves without your signature over your limits.</p>
-            <div className="ax-addr"><code>{app.agentAddress}</code><button type="button" onClick={() => copy(app.agentAddress)}><AI n="copy" size={18} />Copy</button></div>
-          </>
-        ) : app.paper ? (
-          <>
-            <h3>Paper mode</h3>
-            <p>Your engine is running in paper mode: a paper balance with simulated fills on real Base token data. No account is needed, and no real money moves.</p>
-          </>
-        ) : (
-          <>
-            <h3>Waiting for your engine</h3>
-            <p>Start your engine and it reports its account here. Until it does, there is nothing to show, and nothing is made up.</p>
-          </>
-        )}
-        <div className="ax-split"><span /><button type="button" className="ax-go" disabled={!ready} onClick={app.finishAccount}>Continue</button></div>
+        <h3>{app.isSmart ? 'Your smart account is ready' : 'Your account'}</h3>
+        <p>{app.isSmart ? 'Connecting with a passkey created your smart account on Base. It is the account your funds sit in.' : 'This is the wallet you connected. It is the account your funds sit in.'} Metraxia never holds your funds, and nothing moves without your signature over the limits you set.</p>
+        <div className="ax-addr"><code>{app.saved.address}</code><button type="button" onClick={() => copy(app.saved.address)}><AI n="copy" size={18} />Copy</button></div>
+        <div className="ax-split"><span /><button type="button" className="ax-go" onClick={app.finishAccount}>Continue</button></div>
       </div>
     </>
   );
 }
 
 function Fund({ app }) {
-  const funded = app.paper || (app.balance !== null && app.balance > 0);
+  const funded = app.balance !== null && app.balance > 0;
   return (
     <>
       <Head title="Fund account" step={4} />
       <div className="ax-paper">
-        {app.agentAddress ? (
-          <>
-            <h3>Add USDC on Base</h3>
-            <p>Send USDC on the Base network to your agent's account. Only send on Base.</p>
-            <div className="ax-addr"><code>{app.agentAddress}</code><button type="button" onClick={() => copy(app.agentAddress)}><AI n="copy" size={18} />Copy</button></div>
-            <p className="ax-bal">USDC balance <b>{app.balance === null ? '—' : money(app.balance)}</b></p>
-          </>
-        ) : app.paper ? (
-          <><h3>Paper balance</h3><p>Paper mode trades a paper balance, so there is nothing to fund. Real funding applies once your engine runs with a real account.</p></>
-        ) : (
-          <><h3>No account yet</h3><p>Your engine has not reported an account, so there is nothing to fund.</p></>
-        )}
-        <div className="ax-split"><span /><button type="button" className="ax-go" disabled={!funded} onClick={app.finishFund}>Continue</button></div>
+        <h3>Add USDC on Base</h3>
+        <p>Send USDC on the Base network to your account address. Only send on Base.</p>
+        <div className="ax-addr"><code>{app.saved.address}</code><button type="button" onClick={() => copy(app.saved.address)}><AI n="copy" size={18} />Copy</button></div>
+        <p className="ax-bal">USDC balance <b>{app.balance === null ? 'checking…' : money(app.balance)}</b></p>
+        <div className="ax-split">
+          <button type="button" className="ax-alt" onClick={app.usePractice}>Practice with a paper balance instead</button>
+          <button type="button" className="ax-go" disabled={!funded} onClick={app.finishFund}>Continue</button>
+        </div>
+        <p className="ax-fine">A paper balance is practice money: real prices, simulated trades, nothing real moves.</p>
       </div>
     </>
   );
@@ -199,7 +180,7 @@ function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) 
         ))}
       </div>
       <div className="ax-confirm">
-        <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your engine.' : 'Mandate signed. It is saved here, but could not be sent to the engine yet.') : !compiled ? 'Compile your rules, then confirm.' : rej ? `${rej} rule${rej > 1 ? 's' : ''} need${rej > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
+        <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed. It is saved here, but could not be sent to your agent yet.') : !compiled ? 'Compile your rules, then confirm.' : rej ? `${rej} rule${rej > 1 ? 's' : ''} need${rej > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
         <button type="button" className="ax-go" disabled={!compiled || rej > 0 || Boolean(app.busy)} onClick={confirm}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
       </div>
       {app.error && <p className="ax-err dark" role="alert">{app.error}</p>}
@@ -227,7 +208,7 @@ function Home({ app, d, st, h }) {
           ))}
         </div>
       ) : (
-        <div className="ax-empty"><AI n="lock" size={26} /><div><b>Positions</b><p>Your holdings appear here once your engine holds something. Nothing is estimated.</p></div></div>
+        <div className="ax-empty"><AI n="lock" size={26} /><div><b>Positions</b><p>Your holdings appear here once your agent holds something. Nothing is estimated.</p></div></div>
       )}
       <div className="ax-stats"><div><b>{d.total}</b><span>Trades checked</span></div><div><b>{d.blocked}</b><span>Blocked</span></div><div><b>{d.waiting}</b><span>Waiting for you</span></div></div>
       {app.saved.mandate && <p className="ax-foot">Mandate signed {since(Date.parse(app.saved.mandate.at))}</p>}
@@ -268,7 +249,7 @@ function SignModal({ app, item, stocks, st, onClose }) {
         </div>
         <p className="ax-fine">Your signature covers this exact trade hash. It cannot release any other trade.</p>
         {app.error && <p className="ax-err" role="alert">{app.error}</p>}
-        <button type="button" className="ax-signbtn" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : passkey ? 'Sign with Passkey' : 'Sign with wallet'}</button>
+        <button type="button" className="ax-signbtn" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your agent places it on its next check' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : passkey ? 'Sign with Passkey' : 'Sign with wallet'}</button>
         <div className="ax-sign2"><button type="button" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button></div>
         {!sent && <p className="ax-fine">Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
       </div>

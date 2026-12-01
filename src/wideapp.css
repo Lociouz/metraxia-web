@@ -67,3 +67,5 @@
 .wide .ap-form .btn { width: 100%; }
 .wide .ap-paste { min-height: 70px; }
 .wide .ap-opt { min-height: 140px; }
+
+.wide .brand img { width: 56px; height: 56px; border-radius: 50%; }

@@ -231,3 +231,6 @@
 .ax-addrin input { height: 50px; padding: 0 18px; border: 1.5px solid #e6d3c8; border-radius: 28px; background: #fff; font: 500 15px ui-monospace, Menlo, monospace; color: var(--ink); min-width: 0; }
 .ax-addrin button { height: 50px; padding: 0 24px; border: 0; border-radius: 28px; background: #5e0f29; color: #ffd9c0; font: 700 16px var(--head); cursor: pointer; }
 .ax-addrin p { grid-column: 1 / 3; font-size: 13.5px; line-height: 1.35; color: #6b5058; }
+
+/* fund step */
+.ax-alt { flex: 1; text-align: left; height: 50px; padding: 0 20px; border: 1.5px solid #b79d98; border-radius: 28px; background: transparent; color: #5e0f29; font: 600 15px var(--head); cursor: pointer; max-width: 380px; }

@@ -34,7 +34,7 @@ function SignSheet({ Ic, app, item, stocks, st, onClose }) {
         </div>
         <p className="ap-note"><Ic n="shield" s={18} /><span>{st && !st.empty && st.mandateVersion !== undefined ? `Mandate v${st.mandateVersion}. ` : ''}The agent only proposes and holds no signing key. Only you can sign this exact trade. Decision hash {item.tradeHash.slice(0, 10)}…{item.tradeHash.slice(-6)}</span></p>
         {app.error && <p className="ap-err" role="alert">{app.error}</p>}
-        <button type="button" className="btn main" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your engine releases it on its next pass' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : app.saved.kind === 'passkey' ? 'Sign with Passkey' : 'Sign with wallet'}</button>
+        <button type="button" className="btn main" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your agent places it on its next check' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : app.saved.kind === 'passkey' ? 'Sign with Passkey' : 'Sign with wallet'}</button>
         <button type="button" className="btn ghost" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button>
         {!sent && <p className="ap-note" style={{ background: 'none', padding: 0 }}>Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
       </div>
@@ -68,10 +68,10 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const TITLES = {
     connect: ['Get started', 'Connect your wallet so your agent can start working. Nothing runs until you set your rules and confirm them.'],
     eligibility: ['Confirm eligibility', 'Tokenized stocks on Base are only available to people in eligible jurisdictions outside the US.'],
-    account: ['Agent account', 'The account your engine trades from.'],
+    account: ['Create smart account', 'Your account on Base.'],
     fund: ['Fund account', 'Add USDC on Base to the agent account.'],
     mandate: ['Write your mandate', 'Say your rules in plain English. Nothing is active until you confirm.'],
-    home: ['Portfolio', 'Everything here comes from your engine and live prices.'],
+    home: ['Portfolio', 'Real prices and what your agent has decided.'],
     live: ['Live activity', 'Real prices and large trades on Base.'],
   };
   const [title, lede] = TITLES[sc] ?? TITLES.home;
@@ -131,19 +131,22 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
 
         {sc === 'account' && (
           <div className="tile ap-form">
-            {app.agentAddress ? (<><h3>Your agent's account</h3><p>Your engine trades from this account on Base. Nothing moves without your signature over your limits.</p><Addr v={app.agentAddress} /></>)
-              : app.paper ? (<><h3>Paper mode</h3><p>Your engine trades a paper balance with simulated fills on real Base token data. No account is needed and no real money moves.</p></>)
-              : (<><h3>Waiting for your engine</h3><p>Start your engine and it reports its account here. Nothing is made up. You can continue now and come back to this later.</p></>)}
+            <h3>{app.isSmart ? 'Your smart account is ready' : 'Your account'}</h3>
+            <p>{app.isSmart ? 'Connecting with a passkey created your smart account on Base. It is the account your funds sit in.' : 'This is the wallet you connected. It is the account your funds sit in.'} Metraxia never holds your funds, and nothing moves without your signature over the limits you set.</p>
+            <Addr v={app.saved.address} />
             <button type="button" className="btn main" onClick={app.finishAccount}>Continue</button>
           </div>
         )}
 
         {sc === 'fund' && (
           <div className="tile ap-form">
-            {app.agentAddress ? (<><h3>Add USDC on Base</h3><p>Send USDC on the Base network only.</p><Addr v={app.agentAddress} /><p className="ap-bal">USDC balance <b>{app.balance === null ? '—' : money(app.balance)}</b></p></>)
-              : app.paper ? (<><h3>Paper balance</h3><p>Paper mode has nothing to fund. Real funding applies once your engine runs with a real account.</p></>)
-              : (<><h3>No account yet</h3><p>Your engine has not reported an account, so there is nothing to fund yet. You can continue now.</p></>)}
-            <button type="button" className="btn main" onClick={app.finishFund}>Continue</button>
+            <h3>Add USDC on Base</h3>
+            <p>Send USDC on the Base network to your account address. Only send on Base.</p>
+            <Addr v={app.saved.address} />
+            <p className="ap-bal">USDC balance <b>{app.balance === null ? 'checking…' : money(app.balance)}</b></p>
+            <button type="button" className="btn main" disabled={!(app.balance !== null && app.balance > 0)} onClick={app.finishFund}>Continue</button>
+            <button type="button" className="btn ghost" onClick={app.usePractice}>Practice with a paper balance instead</button>
+            <p>A paper balance is practice money: real prices, simulated trades, nothing real moves.</p>
           </div>
         )}
 
@@ -164,7 +167,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               </div>
             )}
             <div className="tile blush ap-form">
-              <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your engine.' : 'Mandate signed. It is saved here, but could not be sent to the engine yet.') : !compiled ? 'Compile your rules, then confirm.' : rejN ? `${rejN} rule${rejN > 1 ? 's' : ''} need${rejN > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
+              <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed. It is saved here, but could not be sent to your agent yet.') : !compiled ? 'Compile your rules, then confirm.' : rejN ? `${rejN} rule${rejN > 1 ? 's' : ''} need${rejN > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
               <button type="button" className="btn main" disabled={!compiled || rejN > 0 || Boolean(app.busy)} onClick={() => app.confirmMandate(text, compiled.understood)}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
               <Err />
             </div>
@@ -185,11 +188,11 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
                 ))}</ul>
               </div>
             ) : (
-              <div className="tile" style={{ marginTop: 12 }}><div className="row"><span className="gl sm"><Ic n="lock" /></span><div><h3>Positions</h3><p>Your holdings appear here once your engine holds something. Nothing is estimated.</p></div></div></div>
+              <div className="tile" style={{ marginTop: 12 }}><div className="row"><span className="gl sm"><Ic n="lock" /></span><div><h3>Positions</h3><p>Your holdings appear here once your agent holds something. Nothing is estimated.</p></div></div></div>
             )}
             <div className="tile" style={{ marginTop: 12 }}>
               <div className="row" style={{ justifyContent: 'space-between' }}><h3 style={{ fontSize: 19 }}>Activity</h3>{st && !st.empty && st.mandateVersion !== undefined && <span className="pillchip">Mandate v{st.mandateVersion}</span>}</div>
-              {d.items.length === 0 ? <p>No decisions yet. When your engine runs, each decision appears here with its signed receipt.</p> : (
+              {d.items.length === 0 ? <p>No decisions yet. Each decision your agent makes appears here with its signed receipt.</p> : (
                 <ul className="feed">{d.items.slice(0, 4).map((it) => (
                   <li key={it.r.seq + it.r.hash}><span className={'gl sm ' + (it.waiting ? 'wait' : it.status === 'Approved' ? '' : 'no')}><Ic n={it.waiting ? 'pulse' : it.status === 'Approved' ? 'check' : 'close'} /></span><div><b>{it.waiting ? 'Escalated' : it.status}</b><p>{it.text}</p></div><time>{since(it.ts)}</time></li>
                 ))}</ul>

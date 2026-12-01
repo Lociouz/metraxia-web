@@ -9,7 +9,7 @@ const write = (v) => { try { window.localStorage.setItem(KEY, JSON.stringify(v))
 export const STEPS = [
   ['connect', 'Connect wallet'],
   ['eligibility', 'Confirm eligibility'],
-  ['account', 'Agent account'],
+  ['account', 'Create smart account'],
   ['fund', 'Fund account'],
   ['mandate', 'Write your mandate'],
 ];
@@ -75,6 +75,8 @@ export function useApp({ stocks, st }) {
   const setEligible = (region) => { patch({ eligible: true, region }); setView(null); };
   const finishAccount = () => { patch({ accountDone: true }); setView(null); };
   const finishFund = () => { patch({ fundDone: true }); setView(null); };
+  const usePractice = () => { patch({ fundDone: true, practice: true }); setView(null); };
+  const isSmart = saved.kind === 'passkey';
 
   const registry = useMemo(() => Object.fromEntries((stocks || []).map((s) => [s.ticker, s.address ?? s.ticker])), [stocks]);
   const ready = Object.keys(registry).length > 0;
@@ -136,15 +138,15 @@ export function useApp({ stocks, st }) {
   }, [saved.address, saved.mandate, patch]);
 
   useEffect(() => {
-    if (!agentAddress) { setBalance(null); return undefined; }
+    if (!saved.address) { setBalance(null); return undefined; }
     let alive = true;
-    const run = () => usdcBalance(agentAddress).then((b) => { if (alive) setBalance(b); }).catch(() => { if (alive) setBalance(null); });
+    const run = () => usdcBalance(saved.address).then((b) => { if (alive) setBalance(b); }).catch(() => { if (alive) setBalance(null); });
     run();
     const t = setInterval(run, 30000);
     return () => { alive = false; clearInterval(t); };
-  }, [agentAddress]);
+  }, [saved.address]);
 
-  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly };
+  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly, usePractice, isSmart };
 }
 
 export const COUNTRIES = 'AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI KH CM CA CV CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW'.split(' ');

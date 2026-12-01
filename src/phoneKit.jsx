@@ -1,6 +1,7 @@
 import React from 'react';
 import { ago } from './data.js';
 import { CHECK_COUNT } from './checks.js';
+import { MASCOT } from './mascot.js';
 
 /* ---------- icons ---------- */
 export const P = {
@@ -39,14 +40,8 @@ export function Ic({ n, s = 22 }) {
   );
 }
 
-export function Brand({ id }) {
-  return (
-    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-      <defs><linearGradient id={'mg' + id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ff8a5c" /><stop offset="1" stopColor="#b5306e" /></linearGradient></defs>
-      <circle cx="14" cy="14" r="14" fill={`url(#mg${id})`} />
-      <path d="M8 19v-9.5l6 6 6-6V19" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+export function Brand() {
+  return <img src={MASCOT} alt="" width="28" height="28" draggable="false" style={{ borderRadius: '50%', objectFit: 'cover', display: 'block', flex: 'none' }} />;
 }
 
 /* ---------- page header texture ---------- */
