@@ -78,3 +78,20 @@
 .ap-addrin { display: grid; gap: 8px; }
 .ap-addrin input { height: 48px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 24px; background: var(--card); color: var(--ink); font: 500 13.5px ui-monospace, Menlo, monospace; min-width: 0; }
 .ap-addrin p { font-size: 12.5px; line-height: 1.4; color: var(--ink-2); margin: 0; }
+
+/* Glitch, round 3. The phone showed garbage where the menu overlapped the page. The menu was drawn on top of a busy page
+   (gradients, wave lines, a scroll area). Now, while the menu is open, the page underneath is hidden and the menu is one
+   plain, solid, full-screen panel. Nothing is layered, so there is nothing to draw wrongly. */
+.drawer-open .scroll, .drawer-open .topbar, .drawer-open .dock { visibility: hidden; }
+.phone.drawer-open { background: #1b0613; }
+.drawer-open .scrim { opacity: 0; pointer-events: none; }
+.drawer-open .drawer { width: 100%; border-radius: 0; background: #1b0613; background-image: none; box-shadow: none; }
+
+/* missing rules and agent status */
+.ap-miss { margin-top: 12px; display: grid; gap: 8px; }
+.ap-miss p { font-size: 13.5px; line-height: 1.4; color: var(--ink-2); margin: 0; }
+.ap-miss b { color: var(--ink); }
+.ap-miss .btn { height: auto; min-height: 44px; padding: 8px 14px; text-align: left; font-size: 13.5px; }
+.ap-agent .dot { flex: none; align-self: flex-start; margin-top: 6px; }
+.ap-agent.online .dot { background: #7be0b0; box-shadow: 0 0 0 4px rgba(123,224,176,.25); }
+.ap-agent.storage .dot, .ap-agent.unreachable .dot { background: #ff6b7f; box-shadow: 0 0 0 4px rgba(255,107,127,.25); }

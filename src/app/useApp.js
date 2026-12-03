@@ -13,6 +13,29 @@ export const STEPS = [
   ['fund', 'Fund account'],
   ['mandate', 'Write your mandate'],
 ];
+/** What a complete mandate must say: how much one stock can be, and when the owner must be asked. */
+export function missingRules(c) {
+  if (!c) return [];
+  const mi = c.mandateInput || {};
+  const out = [];
+  if (!mi.maxPositionPct) out.push({ key: 'cap', add: 'No single stock above 20%.' });
+  if (!mi.approvalAboveUsd) out.push({ key: 'ask', add: 'Ask me before any trade above $500.' });
+  return out;
+}
+
+/** Plain words for the state of the agent. Returns [title, text]. */
+export function agentText(a) {
+  const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m + ' min ago'; };
+  switch (a.state) {
+    case 'online': return ['Your agent is running', `${a.paperMode ? 'Paper mode. ' : ''}Last check ${ago(a.at)}.`];
+    case 'stale': return ['Your agent has stopped', `Last seen ${ago(a.at)}. Start it again on your computer.`];
+    case 'none': return ['Your agent is not running yet', 'Nothing has reported here. Start your agent on your computer and its decisions show up here.'];
+    case 'storage': return ['Your agent cannot report yet', "The site's storage is not connected, so nothing your agent does can show up here."];
+    case 'unreachable': return ['Cannot reach the site', 'Check your connection.'];
+    default: return ['Checking your agent…', ''];
+  }
+}
+
 export const CHIPS = ['Allowlist', 'Position cap', 'Corp action', 'Staleness', 'Deviation', 'Liquidity', 'Mandate', 'Region', 'Halt'];
 
 /** All the app's state and actions, shared by the desktop and phone layouts. */
@@ -24,6 +47,7 @@ export function useApp({ stocks, st }) {
   const [error, setError] = useState('');
   const [balance, setBalance] = useState(null);
   const [signed, setSigned] = useState({});
+  const [agent, setAgent] = useState({ state: 'checking' });
 
   const patch = useCallback((p) => setSaved((s) => { const n = { ...s, ...p }; write(n); return n; }), []);
 
@@ -53,7 +77,7 @@ export function useApp({ stocks, st }) {
     return true;
   };
   const viewOnly = saved.kind === 'watch' && !session;
-  const VIEW_ONLY = 'This device is view-only. Sign on your phone with the same wallet, then come back here.';
+  const VIEW_ONLY = 'No wallet is connected on this device, so it cannot sign. Connect your wallet here, or sign on a phone with the same wallet. This page updates by itself.';
 
   const connect = async (kind) => {
     setError(''); setBusy(kind);
@@ -94,11 +118,13 @@ export function useApp({ stocks, st }) {
       const message = `Metraxia mandate\n\n${text}\n\nOwner: ${s.address}\nSigned: ${at}`;
       const signature = await signText(s, message);
       let delivered = false;
+      let problem = '';
       try {
         const r = await fetch('/api/mandate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: s.address, text, message, signature }) });
         delivered = r.ok;
-      } catch (e) { delivered = false; }
-      patch({ mandate: { text, summary, signature, at, delivered } });
+        if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e2) { /* ignore */ } problem = (j.error || 'server error') + ' (' + r.status + ')'; }
+      } catch (e) { problem = 'could not reach the site'; }
+      patch({ mandate: { text, summary, signature, at, delivered, problem } });
       setView(null);
       return true;
     } catch (e) {
@@ -119,7 +145,7 @@ export function useApp({ stocks, st }) {
       const message = `Metraxia approval\n${item.tradeHash}`;
       const signature = await signText(s, message);
       const r = await fetch('/api/approvals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: s.address, tradeHash: item.tradeHash, message, signature }) });
-      if (!r.ok) throw new Error('Signed, but the site could not store it. Try again.');
+      if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e2) { /* ignore */ } throw new Error('Signed, but the site could not store it' + (j.error ? ': ' + j.error + ' (' + r.status + ')' : '') + '. Try again.'); }
       setSigned((m) => ({ ...m, [item.tradeHash]: Date.now() }));
       return true;
     } catch (e) {
@@ -131,11 +157,32 @@ export function useApp({ stocks, st }) {
   useEffect(() => {
     if (!saved.address || saved.mandate) return undefined;
     let alive = true;
-    fetch(`/api/mandate?address=${saved.address}`).then((r) => r.json()).then((m) => {
+    const run = () => fetch(`/api/mandate?address=${saved.address}`).then((r) => r.json()).then((m) => {
       if (alive && m && !m.empty && m.text) patch({ mandate: { text: m.text, summary: [], signature: m.signature, at: new Date(m.receivedAt || Date.now()).toISOString(), delivered: true } });
     }).catch(() => {});
-    return () => { alive = false; };
-  }, [saved.address, saved.mandate, patch]);
+    run();
+    const t = saved.kind === 'watch' ? setInterval(run, 8000) : null;
+    return () => { alive = false; if (t) clearInterval(t); };
+  }, [saved.address, saved.mandate, saved.kind, patch]);
+
+  useEffect(() => {
+    let alive = true;
+    const run = async () => {
+      try {
+        const r = await fetch('/api/state', { cache: 'no-store' });
+        if (!alive) return;
+        if (r.status === 503) { setAgent({ state: 'storage' }); return; }
+        const j = await r.json();
+        if (!alive) return;
+        if (!j || j.empty) { setAgent({ state: 'none' }); return; }
+        const at = Number(j.updatedAt ?? j.receivedAt ?? 0);
+        setAgent({ state: at && Date.now() - at < 180000 ? 'online' : 'stale', at, paperMode: Boolean(j.paperMode) });
+      } catch (e) { if (alive) setAgent({ state: 'unreachable' }); }
+    };
+    run();
+    const t = setInterval(run, 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 
   useEffect(() => {
     if (!saved.address) { setBalance(null); return undefined; }
@@ -146,7 +193,7 @@ export function useApp({ stocks, st }) {
     return () => { alive = false; clearInterval(t); };
   }, [saved.address]);
 
-  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly, usePractice, isSmart };
+  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly, usePractice, isSmart, agent };
 }
 
 export const COUNTRIES = 'AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI KH CM CA CV CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW'.split(' ');

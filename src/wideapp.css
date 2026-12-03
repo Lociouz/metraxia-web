@@ -54,12 +54,18 @@
 .wide .ap-opt em{ font-style: normal; height: 57.2px; padding: 0 22px; display: inline-flex; align-items: center; border-radius: 28.6px; background: var(--claret); color: #fff; font: 600 25.3px Poppins, sans-serif; }
 .wide .ap-note{ display: flex; align-items: flex-start; gap: 22px; padding: 26.4px 30.8px; border-radius: 39.6px; background: var(--paper-2); font-size: 28.6px; line-height: 1.4; color: var(--ink); margin: 0; }
 .wide .ap-note svg{ flex: none; margin-top: 2.2px; color: var(--claret); }
-.wide .topbar{ -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(27, 6, 19, .96); }
 .wide .btn:disabled, .wide .btn[aria-disabled=true]{ opacity: .45; }
 .wide .ap-paste{ border: 3.3px dashed var(--line); border-radius: 48.4px; background: transparent; color: var(--ink); font: 600 29.7px Inter, sans-serif; min-height: 96.8px; padding: 0 30.8px; }
 .wide .ap-addrin{ display: grid; gap: 17.6px; }
 .wide .ap-addrin input{ height: 105.6px; padding: 0 30.8px; border: 3.3px solid var(--line); border-radius: 52.8px; background: var(--card); color: var(--ink); font: 500 29.7px ui-monospace, Menlo, monospace; min-width: 0; }
 .wide .ap-addrin p{ font-size: 27.5px; line-height: 1.4; color: var(--ink-2); margin: 0; }
+.wide .ap-miss{ margin-top: 26.4px; display: grid; gap: 17.6px; }
+.wide .ap-miss p{ font-size: 29.7px; line-height: 1.4; color: var(--ink-2); margin: 0; }
+.wide .ap-miss b{ color: var(--ink); }
+.wide .ap-miss .btn{ height: auto; min-height: 96.8px; padding: 17.6px 30.8px; text-align: left; font-size: 29.7px; }
+.wide .ap-agent .dot{ flex: none; align-self: flex-start; margin-top: 13.2px; }
+.wide .ap-agent.online .dot{ background: #7be0b0; box-shadow: 0 0 0 8.8px rgba(123,224,176,.25); }
+.wide .ap-agent.storage .dot, .wide .ap-agent.unreachable .dot{ background: #ff6b7f; box-shadow: 0 0 0 8.8px rgba(255,107,127,.25); }
 
 .wide .ap-over { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; background: rgba(14, 2, 9, .78); }
 .wide .ap-sheet { width: 100%; max-width: 980px; }
@@ -67,5 +73,4 @@
 .wide .ap-form .btn { width: 100%; }
 .wide .ap-paste { min-height: 70px; }
 .wide .ap-opt { min-height: 140px; }
-
 .wide .brand img { width: 56px; height: 56px; border-radius: 50%; }

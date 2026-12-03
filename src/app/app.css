@@ -234,3 +234,15 @@
 
 /* fund step */
 .ax-alt { flex: 1; text-align: left; height: 50px; padding: 0 20px; border: 1.5px solid #b79d98; border-radius: 28px; background: transparent; color: #5e0f29; font: 600 15px var(--head); cursor: pointer; max-width: 380px; }
+
+/* missing rules and agent status */
+.ax-miss { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-radius: 26px; background: rgba(40,6,20,.55); border: 1.5px dashed rgba(255,199,161,.5); }
+.ax-miss p { flex: 1 1 100%; font-size: 14.5px; line-height: 1.35; color: rgba(255,230,215,.9); }
+.ax-miss b { color: #fff; }
+.ax-miss button { height: 38px; padding: 0 16px; border: 0; border-radius: 22px; background: #ffd2b0; color: #3a0a1b; font: 700 14.5px var(--head); cursor: pointer; }
+.ax-agent { flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-radius: 28px; background: rgba(40,6,20,.55); }
+.ax-agent b { display: block; font: 700 18px var(--head); }
+.ax-agent p { font-size: 14.5px; line-height: 1.35; color: rgba(255,230,215,.85); margin-top: 2px; }
+.ax-agent .ax-dot { flex: none; }
+.ax-agent.online .ax-dot { background: #7be0b0; box-shadow: 0 0 0 4px rgba(123,224,176,.25); }
+.ax-agent.storage .ax-dot, .ax-agent.unreachable .ax-dot { background: #ff6b7f; box-shadow: 0 0 0 4px rgba(255,107,127,.25); }

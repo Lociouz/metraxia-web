@@ -3,7 +3,7 @@ import './app.css';
 import { Icon, Link, Mark, Spark } from '../ui.jsx';
 import { ago, compactUsd, describe, money, pct, useEngineState, useReceipts, useStocks, useTape } from '../data.js';
 import { DEFAULT_MANDATE_TEXT } from './compile.js';
-import { CHIPS, STEPS, countryList, useApp } from './useApp.js';
+import { CHIPS, STEPS, agentText, countryList, missingRules, useApp } from './useApp.js';
 import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
 import { MASCOT } from '../mascot.js';
@@ -159,6 +159,8 @@ function Fund({ app }) {
 
 function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) {
   const rej = compiled ? compiled.rejected.length : 0;
+  const miss = missingRules(compiled);
+  const add = (sentence) => { const t = (text.trim() + ' ' + sentence).trim(); setText(t); setCompiled(app.compile(t)); };
   const signed = app.saved.mandate && app.saved.mandate.text === text;
   return (
     <>
@@ -179,9 +181,15 @@ function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) 
           </div>
         ))}
       </div>
+      {compiled && !rej && miss.length > 0 && (
+        <div className="ax-miss">
+          <p><b>Almost there.</b> A mandate must say how much one stock can be and when your agent must ask you. Add what is missing:</p>
+          {miss.map((m) => <button key={m.key} type="button" onClick={() => add(m.add)}>+ {m.add}</button>)}
+        </div>
+      )}
       <div className="ax-confirm">
-        <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed. It is saved here, but could not be sent to your agent yet.') : !compiled ? 'Compile your rules, then confirm.' : rej ? `${rej} rule${rej > 1 ? 's' : ''} need${rej > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
-        <button type="button" className="ax-go" disabled={!compiled || rej > 0 || Boolean(app.busy)} onClick={confirm}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
+        <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed and saved here, but the site could not store it' + (app.saved.mandate.problem ? ': ' + app.saved.mandate.problem : '') + '.') : !compiled ? 'Compile your rules, then confirm.' : miss.length && !rej ? 'Add the missing rules above, then confirm.' : rej ? `${rej} rule${rej > 1 ? 's' : ''} need${rej > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
+        <button type="button" className="ax-go" disabled={!compiled || rej > 0 || miss.length > 0 || Boolean(app.busy)} onClick={confirm}>{app.busy === 'sign' ? 'Waiting for wallet…' : app.viewOnly ? 'Confirm on your phone' : signed ? 'Sign again' : 'Confirm rules'}</button>
       </div>
       {app.error && <p className="ax-err dark" role="alert">{app.error}</p>}
     </>
@@ -195,6 +203,7 @@ function Home({ app, d, st, h }) {
     <>
       <div className="ax-head"><h2>Portfolio</h2>{st && !st.empty && st.mandateVersion !== undefined && <span className="ax-step">Mandate v{st.mandateVersion}</span>}</div>
       <div className="ax-value"><b>{money(value)}</b><span>{h ? `${paper ? 'Paper balance, simulated fills. ' : ''}Cash ${money(h.cash)}` : value === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
+      <div className={'ax-agent ' + app.agent.state}><span className="ax-dot" /><div><b>{agentText(app.agent)[0]}</b><p>{agentText(app.agent)[1]}</p></div></div>
       {h && h.rows.length ? (
         <div className="ax-pos">
           {h.rows.slice(0, 4).map((r) => (
@@ -303,6 +312,8 @@ export default function AppDesktop() {
 
   const confirm = () => app.confirmMandate(text, compiled.understood);
   const rejN = compiled ? compiled.rejected.length : 0;
+  const miss = missingRules(compiled);
+  const addAll = () => { const t = [text.trim(), ...miss.map((m) => m.add)].join(' '); setText(t); setCompiled(app.compile(t)); };
   const first = (f) => d.items.find(f);
   const apv = first((i) => i.status === 'Approved');
   const blk = first((i) => i.status === 'Blocked');
@@ -321,8 +332,8 @@ export default function AppDesktop() {
     cards = [['check', 'Wallet', 'Connected'], ['shield', 'Eligibility', 'Confirmed'], ['key', 'Next up', sc === 'account' ? 'Fund account' : 'Your mandate']];
     cta = { label: 'Continue', disabled: true, outline: true };
   } else if (sc === 'mandate') {
-    cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : 'All rules accepted') : 'Compile your rules']];
-    cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
+    cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : miss.length ? `${miss.length} rule${miss.length > 1 ? 's' : ''} to add` : 'All rules accepted') : 'Compile your rules']];
+    cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : miss.length ? { label: 'Add missing rules', onClick: addAll } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
   } else {
     cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Blocked', blk ? blk.what : 'Nothing yet'], ['pulse', 'Needs you', pend ? `${pend.symbol ?? 'Trade'} ${pend.side}, ${money(pend.amountUsd)}` : wait ? wait.what : 'Nothing waiting']];
     cta = pend ? { label: 'Sign to approve', onClick: () => setSignItem(pend) } : { label: 'Live activity', onClick: () => app.go('live') };

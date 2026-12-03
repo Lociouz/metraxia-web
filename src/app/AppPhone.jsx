@@ -4,7 +4,7 @@ import './phoneapp.css';
 import { Mark } from '../ui.jsx';
 import { ago, compactUsd, describe, money, pct } from '../data.js';
 import { DEFAULT_MANDATE_TEXT } from './compile.js';
-import { CHIPS, STEPS, countryList } from './useApp.js';
+import { CHIPS, STEPS, agentText, countryList, missingRules } from './useApp.js';
 import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
 
@@ -62,6 +62,8 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const sc = app.screen;
   const stepNo = STEPS.findIndex((s) => s[0] === sc) + 1;
   const rejN = compiled ? compiled.rejected.length : 0;
+  const miss = missingRules(compiled);
+  const addRule = (sentence) => { const t = (text.trim() + ' ' + sentence).trim(); setText(t); setCompiled(app.compile(t)); };
   const signed = app.saved.mandate && app.saved.mandate.text === text;
   const us = region === 'US';
 
@@ -166,9 +168,15 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
                 ))}
               </div>
             )}
+            {compiled && !rejN && miss.length > 0 && (
+              <div className="tile ap-miss">
+                <p><b>Almost there.</b> A mandate must say how much one stock can be and when your agent must ask you. Add what is missing:</p>
+                {miss.map((m) => <button key={m.key} type="button" className="btn ghost" onClick={() => addRule(m.add)}>+ {m.add}</button>)}
+              </div>
+            )}
             <div className="tile blush ap-form">
-              <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed. It is saved here, but could not be sent to your agent yet.') : !compiled ? 'Compile your rules, then confirm.' : rejN ? `${rejN} rule${rejN > 1 ? 's' : ''} need${rejN > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
-              <button type="button" className="btn main" disabled={!compiled || rejN > 0 || Boolean(app.busy)} onClick={() => app.confirmMandate(text, compiled.understood)}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
+              <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed and saved here, but the site could not store it' + (app.saved.mandate.problem ? ': ' + app.saved.mandate.problem : '') + '.') : !compiled ? 'Compile your rules, then confirm.' : miss.length && !rejN ? 'Add the missing rules above, then confirm.' : rejN ? `${rejN} rule${rejN > 1 ? 's' : ''} need${rejN > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
+              <button type="button" className="btn main" disabled={!compiled || rejN > 0 || miss.length > 0 || Boolean(app.busy)} onClick={() => app.confirmMandate(text, compiled.understood)}>{app.busy === 'sign' ? 'Waiting for wallet…' : app.viewOnly ? 'Confirm on your phone' : signed ? 'Sign again' : 'Confirm rules'}</button>
               <Err />
             </div>
           </>
@@ -180,6 +188,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               <div className="tile stat"><span className="k">Portfolio value</span><b className="v">{money(h ? h.total : d.portfolioTotalUsd)}</b><span className="n">{h ? `${st && st.paperMode ? 'Paper balance. ' : ''}Cash ${money(h.cash)}` : d.portfolioTotalUsd === undefined ? 'No receipts yet' : 'From your latest receipt'}</span></div>
               <div className="tile dark stat"><span className="k">Trades checked</span><b className="v">{d.total}</b><div className="legend"><span><i style={{ background: '#7be0b0' }} />{d.passed} passed</span><span><i style={{ background: '#ff6b7f' }} />{d.blocked} blocked</span><span><i style={{ background: '#ffc86b' }} />{d.waiting} waiting</span></div></div>
             </div>
+            <div className={'tile ap-agent ' + app.agent.state} style={{ marginTop: 12 }}><div className="row"><span className="dot" /><div><h3>{agentText(app.agent)[0]}</h3><p>{agentText(app.agent)[1]}</p></div></div></div>
             {h && h.rows.length ? (
               <div className="tile" style={{ marginTop: 12 }}>
                 <h3 style={{ fontSize: 19 }}>Positions</h3>
