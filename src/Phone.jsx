@@ -111,6 +111,7 @@ export default function Phone() {
 
         <div className="scrim" onClick={() => { setDrawer(false); setSheet(false); setFabSheet(false); }} />
 
+        {drawer && (
         <aside className="drawer" id="mx-drawer" aria-label="Menu" ref={drawerRef}>
           <div className="dhead">
             <div className="brand"><Brand id="b" />Metraxia</div>
@@ -120,14 +121,7 @@ export default function Phone() {
           {NAV.map(([id, label, ic]) => (
             <button key={id} type="button" className="navrow" aria-current={screen === id ? 'page' : undefined} onClick={() => go(PATH_OF[id])}><span className="ic"><Ic n={ic} /></span>{label}<span className="chev"><Ic n="chev" s={18} /></span></button>
           ))}
-          <button type="button" className="navrow soft" onClick={() => go('/how-it-works')}><span className="ic"><Ic n="doc" /></span>Docs<span className="chev" style={{ background: 'none' }}><Ic n="ext" s={18} /></span></button>
-          <button type="button" className="navrow soft" aria-disabled="true"><span className="ic"><Ic n="bot" /></span>Help chat</button>
-          {!inApp && <button type="button" className="cta" onClick={() => go('/app')}>Launch app <span className="ci"><Ic n="up" s={18} /></span></button>}
           <div className="dgrow" />
-          <button type="button" className="killrow" onClick={openKill}>
-            <span className="ic"><Ic n="power" /></span>
-            <span>{isHalted ? <>Trading halted<small>Only your signature turns it back on</small></> : <>Kill switch<small>Halt all trading</small></>}</span>
-          </button>
           <div className="dfoot">
             <div className="links"><button type="button" className="l" onClick={() => go('/safety', 'privacy')}>Privacy policy</button><button type="button" className="l" onClick={() => go('/safety', 'terms')}>Terms</button></div>
             <div className="themes" role="group" aria-label="Theme">
@@ -137,7 +131,9 @@ export default function Phone() {
           </div>
           <p className="dnote">Not investment advice</p>
         </aside>
+        )}
 
+        {sheet && (
         <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="mx-sheet-title" ref={sheetRef}>
           <div className="grab" />
           <div className="big"><Ic n="power" s={26} /></div>
@@ -149,6 +145,8 @@ export default function Phone() {
           </div>
         </div>
 
+        )}
+        {fabSheet && (
         <div className="fabsheet" role="dialog" aria-modal="true" aria-labelledby="mx-fab-title" ref={fabRef}>
           <div className="grab" />
           <div className="big" style={{ background: 'var(--coral)', color: '#2a0b05', boxShadow: '0 12px 22px -10px rgba(255,107,61,.8)' }}><Ic n="up" s={26} /></div>
@@ -160,6 +158,7 @@ export default function Phone() {
             <button type="button" className="btn ghost" onClick={() => setFabSheet(false)}>Close</button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

@@ -189,7 +189,7 @@ function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) 
       )}
       <div className="ax-confirm">
         <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed and saved here, but the site could not store it' + (app.saved.mandate.problem ? ': ' + app.saved.mandate.problem : '') + '.') : !compiled ? 'Compile your rules, then confirm.' : miss.length && !rej ? 'Add the missing rules above, then confirm.' : rej ? `${rej} rule${rej > 1 ? 's' : ''} need${rej > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
-        <button type="button" className="ax-go" disabled={!compiled || rej > 0 || miss.length > 0 || Boolean(app.busy)} onClick={confirm}>{app.busy === 'sign' ? 'Waiting for wallet…' : app.viewOnly ? 'Confirm on your phone' : signed ? 'Sign again' : 'Confirm rules'}</button>
+        <button type="button" className="ax-go" disabled={!compiled || rej > 0 || miss.length > 0 || Boolean(app.busy)} onClick={confirm}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
       </div>
       {app.error && <p className="ax-err dark" role="alert">{app.error}</p>}
     </>
@@ -310,7 +310,7 @@ export default function AppDesktop() {
   const sc = app.screen;
   const setup = STEPS.findIndex((s) => s[0] === sc);
 
-  const confirm = () => app.confirmMandate(text, compiled.understood);
+  const confirm = () => { if (app.viewOnly) { setModal(true); return; } app.confirmMandate(text, compiled.understood); };
   const rejN = compiled ? compiled.rejected.length : 0;
   const miss = missingRules(compiled);
   const addAll = () => { const t = [text.trim(), ...miss.map((m) => m.add)].join(' '); setText(t); setCompiled(app.compile(t)); };

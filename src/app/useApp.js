@@ -59,7 +59,7 @@ export function useApp({ stocks, st }) {
   const firstOpen = done.indexOf(false);
   const stepId = firstOpen === -1 ? 'home' : STEPS[firstOpen][0];
   const allowed = (id) => id === 'live' || id === 'home' || firstOpen === -1 || STEPS.findIndex((s) => s[0] === id) <= firstOpen;
-  const screen = view && allowed(view) ? (view === 'home' && firstOpen !== -1 ? stepId : view) : stepId;
+  const screen = view && allowed(view) ? view : stepId;
 
   const go = useCallback((id) => { setError(''); setView(id); }, []);
   const back = () => {
@@ -77,7 +77,7 @@ export function useApp({ stocks, st }) {
     return true;
   };
   const viewOnly = saved.kind === 'watch' && !session;
-  const VIEW_ONLY = 'No wallet is connected on this device, so it cannot sign. Connect your wallet here, or sign on a phone with the same wallet. This page updates by itself.';
+  const VIEW_ONLY = 'Connect your wallet to sign this.';
 
   const connect = async (kind) => {
     setError(''); setBusy(kind);
