@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './phoneapp.css';
 import { Mark } from '../ui.jsx';
@@ -12,31 +12,48 @@ const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* i
 const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
 
 
-function SignSheet({ Ic, app, item, stocks, st, onClose }) {
-  const s = stocks.find((x) => String(x.address).toLowerCase() === String(item.token).toLowerCase()) || stocks.find((x) => x.ticker === item.symbol);
-  const price = s ? (s.dexPrice ?? s.refPrice) : undefined;
-  const units = price ? item.amountUsd / price : undefined;
-  const left = useCountdown(item.expiresAt);
-  const sent = Boolean(app.signed[item.tradeHash]);
-  const expired = left === 'Expired';
+/** Review the agent's open trade, then swap from your own wallet. */
+function ReviewSheet({ Ic, app, offer, setModal, onClose }) {
+  const left = useCountdown(offer.expiresAt);
+  const sw = app.swap;
+  const q = sw.quote && sw.quote.summary;
+  const phase = sw.phase;
+  const expired = left === 'Expired' && phase !== 'done' && phase !== 'confirming';
+  const busy = phase === 'quoting' || phase === 'sending' || phase === 'confirming';
+  useEffect(() => { app.prepareSwap(offer); return () => app.resetSwap(); }, [offer.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const label = expired ? 'Expired'
+    : phase === 'quoting' ? 'Getting a live quote…'
+    : phase === 'sending' ? 'Waiting for your wallet…'
+    : phase === 'confirming' ? 'Recording on Base…'
+    : phase === 'done' ? 'Swapped'
+    : phase === 'error' ? 'Try again'
+    : app.viewOnly ? 'Connect wallet to swap' : 'Swap';
+  const act = () => {
+    if (app.viewOnly) { onClose(); setModal(true); return; }
+    if (phase === 'error' && !sw.quote) { app.prepareSwap(offer); return; }
+    app.sendSwap();
+  };
   return (
-    <div className="ap-over" role="dialog" aria-modal="true" aria-label="Sign to approve" onClick={onClose}>
+    <div className="ap-over" role="dialog" aria-modal="true" aria-label="Review trade" onClick={onClose}>
       <div className="ap-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div><h2>Sign to approve</h2><p className="sub">{item.reasons && item.reasons[0] ? item.reasons[0] : 'This trade needs your signature.'}</p></div>
+          <div><h2>{phase === 'done' ? 'Swap done' : 'Review trade'}</h2><p className="sub">{offer.rationale}</p></div>
           <button type="button" className="iconbtn ap-x" aria-label="Close" onClick={onClose}><Ic n="close" /></button>
         </div>
         <div className="ap-trade">
-          <b>{String(item.side).replace(/^./, (c) => c.toUpperCase())} {units ? units.toFixed(units < 10 ? 2 : 1) + ' ' : ''}{item.symbol ?? (s && s.ticker) ?? 'token'}</b>
-          <b>{money(item.amountUsd)}</b>
-          <small>{price ? `about ${money(price)} each. ` : ''}{item.limitPrice ? `Limit ${money(item.limitPrice)}. ` : ''}Expires in {left}</small>
+          <b>{offer.side === 'buy' ? 'Buy' : 'Sell'} {offer.symbol}</b>
+          <b>{money(offer.amountUsd)}</b>
+          <small>{q ? `You pay about ${money(q.amountInUsd)} and receive about ${money(q.amountOutUsd)}. ${q.gasUsd ? 'Network fee about ' + money(q.gasUsd) + '. ' : ''}` : ''}{phase === 'done' ? 'Done.' : `Offer expires in ${left}`}</small>
         </div>
-        <p className="ap-note"><Ic n="shield" s={18} /><span>{st && !st.empty && st.mandateVersion !== undefined ? `Mandate v${st.mandateVersion}. ` : ''}The agent only proposes and holds no signing key. Only you can sign this exact trade. Decision hash {item.tradeHash.slice(0, 10)}…{item.tradeHash.slice(-6)}</span></p>
-        {app.error && <p className="ap-err" role="alert">{app.error}</p>}
-        <button type="button" className="btn main" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your agent places it on its next check' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : app.saved.kind === 'passkey' ? 'Sign with Passkey' : 'Sign with wallet'}</button>
-        <button type="button" className="btn ghost" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button>
-        {!sent && <p className="ap-note" style={{ background: 'none', padding: 0 }}>Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
+        <p className="ap-note"><Ic n="shield" s={18} /><span>This swap goes from your own wallet, and it fails rather than fill more than 1% worse than quoted. Metraxia never holds your funds. {sw.quote && sw.quote.needsApproval ? 'Your wallet first asks for a one-time approval to spend the exact amount.' : ''}</span></p>
+        {sw.error && <p className="ap-err" role="alert">{sw.error}</p>}
+        {sw.note && <p className="ap-note" style={{ background: 'none', padding: 0 }}>{sw.note}</p>}
+        {phase === 'done'
+          ? <button type="button" className="btn main" onClick={() => window.open('https://basescan.org/tx/' + sw.txHash, '_blank', 'noopener')}>View on Basescan</button>
+          : <button type="button" className="btn main" disabled={busy || expired} onClick={act}>{label}</button>}
+        <button type="button" className="btn ghost" onClick={onClose}>{phase === 'done' ? 'Close' : 'Not now'}</button>
+        {phase !== 'done' && <p className="ap-note" style={{ background: 'none', padding: 0 }}>Not now just closes this. An offer nobody swaps expires on its own.</p>}
       </div>
     </div>
   );
@@ -48,7 +65,8 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const d = describe(rec?.receipts ?? []);
   const stocks = sd?.stocks ?? [];
   const h = holdings(st && !st.empty ? st.paper : null, stocks);
-  const [signItem, setSignItem] = useState(null);
+  const offer = st && !st.empty && st.offer && st.offer.expiresAt > Date.now() ? st.offer : null;
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
   const [compiled, setCompiled] = useState(null);
   const [region, setRegion] = useState(app.saved.region ?? '');
@@ -176,7 +194,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
             )}
             <div className="tile blush ap-form">
               <p>{signed ? (app.saved.mandate.delivered ? 'Mandate signed and sent to your agent.' : 'Mandate signed and saved here, but the site could not store it' + (app.saved.mandate.problem ? ': ' + app.saved.mandate.problem : '') + '.') : !compiled ? 'Compile your rules, then confirm.' : miss.length && !rejN ? 'Add the missing rules above, then confirm.' : rejN ? `${rejN} rule${rejN > 1 ? 's' : ''} need${rejN > 1 ? '' : 's'} rewriting before you can confirm.` : 'Confirming asks your wallet for a signature. It costs no gas.'}</p>
-              <button type="button" className="btn main" disabled={!compiled || rejN > 0 || miss.length > 0 || Boolean(app.busy)} onClick={() => app.confirmMandate(text, compiled.understood)}>{app.busy === 'sign' ? 'Waiting for wallet…' : app.viewOnly ? 'Confirm on your phone' : signed ? 'Sign again' : 'Confirm rules'}</button>
+              <button type="button" className="btn main" disabled={!compiled || rejN > 0 || miss.length > 0 || Boolean(app.busy)} onClick={() => (app.viewOnly ? setModal(true) : app.confirmMandate(text, compiled.understood))}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
               <Err />
             </div>
           </>
@@ -189,6 +207,13 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               <div className="tile dark stat"><span className="k">Trades checked</span><b className="v">{d.total}</b><div className="legend"><span><i style={{ background: '#7be0b0' }} />{d.passed} passed</span><span><i style={{ background: '#ff6b7f' }} />{d.blocked} blocked</span><span><i style={{ background: '#ffc86b' }} />{d.waiting} waiting</span></div></div>
             </div>
             <div className={'tile ap-agent ' + app.agent.state} style={{ marginTop: 12 }}><div className="row"><span className="dot" /><div><h3>{agentText(app.agent)[0]}</h3><p>{agentText(app.agent)[1]}</p></div></div></div>
+            {offer && (
+              <div className="tile ap-offer" style={{ marginTop: 12 }}>
+                <h3 style={{ fontSize: 19 }}>Your agent suggests a trade</h3>
+                <p>{offer.rationale}</p>
+                <button type="button" className="btn main" style={{ marginTop: 12, width: '100%' }} onClick={() => setReviewOpen(true)}>Review trade: {offer.side === 'buy' ? 'Buy' : 'Sell'} {money(offer.amountUsd)} {offer.symbol}</button>
+              </div>
+            )}
             {h && h.rows.length ? (
               <div className="tile" style={{ marginTop: 12 }}>
                 <h3 style={{ fontSize: 19 }}>Positions</h3>
@@ -203,10 +228,9 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               <div className="row" style={{ justifyContent: 'space-between' }}><h3 style={{ fontSize: 19 }}>Activity</h3>{st && !st.empty && st.mandateVersion !== undefined && <span className="pillchip">Mandate v{st.mandateVersion}</span>}</div>
               {d.items.length === 0 ? <p>No decisions yet. Each decision your agent makes appears here with its signed receipt.</p> : (
                 <ul className="feed">{d.items.slice(0, 4).map((it) => (
-                  <li key={it.r.seq + it.r.hash}><span className={'gl sm ' + (it.waiting ? 'wait' : it.status === 'Approved' ? '' : 'no')}><Ic n={it.waiting ? 'pulse' : it.status === 'Approved' ? 'check' : 'close'} /></span><div><b>{it.waiting ? 'Escalated' : it.status}</b><p>{it.text}</p></div><time>{since(it.ts)}</time></li>
+                  <li key={it.r.seq + it.r.hash}><span className={'gl sm ' + (it.waiting ? 'wait' : it.status === 'Approved' || it.status === 'Swapped' ? '' : 'no')}><Ic n={it.waiting ? 'pulse' : it.status === 'Approved' || it.status === 'Swapped' ? 'check' : 'close'} /></span><div><b>{it.waiting ? 'Escalated' : it.status}</b><p>{it.text}</p></div><time>{since(it.ts)}</time></li>
                 ))}</ul>
               )}
-              {app.pending.length > 0 && <button type="button" className="btn main" style={{ marginTop: 12, width: '100%' }} onClick={() => setSignItem(app.pending[0])}>Sign to approve: {app.pending[0].symbol ?? 'trade'} {app.pending[0].side}, {money(app.pending[0].amountUsd)}</button>}
             </div>
             <div className="tile blush ap-form" style={{ marginTop: 12 }}>
               <div className="ap-bar"><b>Wallet</b><code onClick={() => copy(app.saved.address)} style={{ cursor: 'pointer' }}>{shortAddr(app.saved.address)} · tap to copy</code></div>
@@ -260,7 +284,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
         <p className="foot">Not investment advice</p>
       </div>
 
-      {signItem && createPortal(<SignSheet Ic={Ic} app={app} item={signItem} stocks={stocks} st={st} onClose={() => setSignItem(null)} />, document.querySelector('.phone, .wide') || document.body)}
+      {reviewOpen && offer && createPortal(<ReviewSheet Ic={Ic} app={app} offer={offer} setModal={setModal} onClose={() => setReviewOpen(false)} />, document.querySelector('.phone, .wide') || document.body)}
       {modal && createPortal(
         <div className="ap-over" role="dialog" aria-modal="true" aria-label="Connect wallet" onClick={() => setModal(false)}>
           <div className="ap-sheet" onClick={(e) => e.stopPropagation()}>
@@ -278,7 +302,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               <div className="ap-addrin">
                 <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="0x…" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Wallet address" />
                 <button type="button" className="btn main" onClick={() => { if (app.useAddress(addr)) setModal(false); }}>Use address</button>
-                <p>View only. Signing is done on your phone with the same wallet.</p>
+                <p>View only. To sign or swap, connect your wallet instead.</p>
               </div>
             )}
             <Err />

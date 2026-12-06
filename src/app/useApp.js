@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { compileMandate } from './compile.js';
-import { connect as walletConnect, signText, usdcBalance } from './wallet.js';
+import { connect as walletConnect, sendCalls, signText, usdcBalance } from './wallet.js';
 
 const KEY = 'mx-app-v1';
 const read = () => { try { return JSON.parse(window.localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
-const write = (v) => { try { window.localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* ignore */ } };
+const write = (v) => { try { window.localStorage.setItem(KEY, JSON.stringify(v)); window.dispatchEvent(new Event('mx-saved')); } catch (e) { /* ignore */ } };
 
 export const STEPS = [
   ['connect', 'Connect wallet'],
@@ -27,9 +27,13 @@ export function missingRules(c) {
 export function agentText(a) {
   const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m + ' min ago'; };
   switch (a.state) {
-    case 'online': return ['Your agent is running', `${a.paperMode ? 'Paper mode. ' : ''}Last check ${ago(a.at)}.`];
-    case 'stale': return ['Your agent has stopped', `Last seen ${ago(a.at)}. Start it again on your computer.`];
-    case 'none': return ['Your agent is not running yet', 'Nothing has reported here. Start your agent on your computer and its decisions show up here.'];
+    case 'online': return ['Your agent is running', `Last check ${ago(a.at)}.${a.note ? ' ' + a.note : ''}`];
+    case 'stale': return ['Your agent is catching up', `Last check ${ago(a.at)}. It checks again soon.`];
+    case 'idle': return ['Your agent starts after setup', 'Connect your wallet and sign your mandate.'];
+    case 'none': return ['Your agent is getting ready', 'It starts within a few minutes of signing your mandate.'];
+    case 'unverified': return ['Sign your mandate again', a.note || 'The signature does not match this wallet.'];
+    case 'mandate_error': return ['One of your rules cannot be read', a.note || 'Rewrite your rules and sign again.'];
+    case 'balance_error': return ['Cannot read your wallet right now', a.note || 'Trying again soon.'];
     case 'storage': return ['Your agent cannot report yet', "The site's storage is not connected, so nothing your agent does can show up here."];
     case 'unreachable': return ['Cannot reach the site', 'Check your connection.'];
     default: return ['Checking your agent…', ''];
@@ -47,13 +51,17 @@ export function useApp({ stocks, st }) {
   const [error, setError] = useState('');
   const [balance, setBalance] = useState(null);
   const [signed, setSigned] = useState({});
-  const [agent, setAgent] = useState({ state: 'checking' });
 
   const patch = useCallback((p) => setSaved((s) => { const n = { ...s, ...p }; write(n); return n; }), []);
 
   const live = st && !st.empty ? st : null;
   const paper = Boolean(live && live.paperMode);
   const agentAddress = live?.agentAddress ?? null;
+  const agent = useMemo(() => {
+    if (!saved.address) return { state: 'idle' };
+    if (!st) return { state: 'checking' };
+    return st.agentInfo ?? { state: 'idle' };
+  }, [saved.address, st]);
 
   const done = [Boolean(saved.address), Boolean(saved.eligible), Boolean(saved.accountDone), Boolean(saved.fundDone), Boolean(saved.mandate)];
   const firstOpen = done.indexOf(false);
@@ -154,6 +162,50 @@ export function useApp({ stocks, st }) {
     } finally { setBusy(''); }
   };
 
+  // ---- review and swap the agent's open trade offer, from the user's own wallet ----
+  const [swap, setSwap] = useState({ phase: 'idle' });
+  const resetSwap = () => setSwap({ phase: 'idle' });
+  const friendly = (e) => {
+    const m = String(e && e.message ? e.message : e);
+    return (e && e.code === 4001) || /reject|denied|cancel/i.test(m) ? 'You cancelled in your wallet. Nothing was sent.' : m;
+  };
+  const prepareSwap = async (offer) => {
+    setSwap({ phase: 'quoting', offer });
+    try {
+      const r = await fetch('/api/swap-build', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: saved.address, offerId: offer.id }) });
+      let j = {};
+      try { j = await r.json(); } catch (e2) { /* ignore */ }
+      if (!r.ok || !j.ok) throw new Error(j.error || 'Could not get a live quote. Try again in a minute.');
+      setSwap({ phase: 'ready', offer, quote: j });
+    } catch (e) { setSwap({ phase: 'error', offer, error: friendly(e), canRetry: true }); }
+  };
+  const sendSwap = async () => {
+    const { offer, quote } = swap;
+    if (!offer || !quote) return false;
+    if (viewOnly) { setSwap({ phase: 'ready', offer, quote }); return false; }
+    setSwap({ phase: 'sending', offer, quote });
+    let txHash = '';
+    try {
+      let s = session;
+      if (!s) s = await walletConnect(saved.kind || 'browser');
+      if (s.address.toLowerCase() !== String(saved.address).toLowerCase()) throw new Error('The connected wallet is not the owner wallet. Reconnect the owner wallet.');
+      setSession(s);
+      txHash = await sendCalls(s, quote.calls);
+    } catch (e) { setSwap({ phase: 'error', offer, quote, error: friendly(e), canRetry: false }); return false; }
+    setSwap({ phase: 'confirming', offer, quote, txHash });
+    for (let i = 0; i < 10; i++) {
+      try {
+        const r = await fetch('/api/swap-confirm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: saved.address, offerId: offer.id, txHash }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.ok) { setSwap({ phase: 'done', offer, quote, txHash }); return true; }
+        if (r.status === 409) break;
+      } catch (e) { /* try again */ }
+      await new Promise((res) => setTimeout(res, 3000));
+    }
+    setSwap({ phase: 'done', offer, quote, txHash, note: 'Your swap went through on Base. Its receipt is still being recorded.' });
+    return true;
+  };
+
   useEffect(() => {
     if (!saved.address || saved.mandate) return undefined;
     let alive = true;
@@ -166,25 +218,6 @@ export function useApp({ stocks, st }) {
   }, [saved.address, saved.mandate, saved.kind, patch]);
 
   useEffect(() => {
-    let alive = true;
-    const run = async () => {
-      try {
-        const r = await fetch('/api/state', { cache: 'no-store' });
-        if (!alive) return;
-        if (r.status === 503) { setAgent({ state: 'storage' }); return; }
-        const j = await r.json();
-        if (!alive) return;
-        if (!j || j.empty) { setAgent({ state: 'none' }); return; }
-        const at = Number(j.updatedAt ?? j.receivedAt ?? 0);
-        setAgent({ state: at && Date.now() - at < 180000 ? 'online' : 'stale', at, paperMode: Boolean(j.paperMode) });
-      } catch (e) { if (alive) setAgent({ state: 'unreachable' }); }
-    };
-    run();
-    const t = setInterval(run, 15000);
-    return () => { alive = false; clearInterval(t); };
-  }, []);
-
-  useEffect(() => {
     if (!saved.address) { setBalance(null); return undefined; }
     let alive = true;
     const run = () => usdcBalance(saved.address).then((b) => { if (alive) setBalance(b); }).catch(() => { if (alive) setBalance(null); });
@@ -193,7 +226,7 @@ export function useApp({ stocks, st }) {
     return () => { alive = false; clearInterval(t); };
   }, [saved.address]);
 
-  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly, usePractice, isSmart, agent };
+  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly, usePractice, isSmart, agent, swap, prepareSwap, sendSwap, resetSwap };
 }
 
 export const COUNTRIES = 'AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI KH CM CA CV CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW'.split(' ');

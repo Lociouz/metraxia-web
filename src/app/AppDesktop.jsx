@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './app.css';
 import { Icon, Link, Mark, Spark } from '../ui.jsx';
-import { ago, compactUsd, describe, money, pct, useEngineState, useReceipts, useStocks, useTape } from '../data.js';
+import { ago, compactUsd, describe, money, pct, useMyAgent, useStocks, useTape } from '../data.js';
 import { DEFAULT_MANDATE_TEXT } from './compile.js';
 import { CHIPS, STEPS, agentText, countryList, missingRules, useApp } from './useApp.js';
 import { holdings, useCountdown } from './book.js';
@@ -225,42 +225,53 @@ function Home({ app, d, st, h }) {
   );
 }
 
-function SignModal({ app, item, stocks, st, onClose }) {
-  const s = stocks.find((x) => String(x.address).toLowerCase() === String(item.token).toLowerCase()) || stocks.find((x) => x.ticker === item.symbol);
-  const price = s ? (s.dexPrice ?? s.refPrice) : undefined;
-  const units = price ? item.amountUsd / price : undefined;
-  const left = useCountdown(item.expiresAt);
-  const sent = Boolean(app.signed[item.tradeHash]);
-  const expired = left === 'Expired';
-  const passkey = app.saved.kind === 'passkey';
+function ReviewModal({ app, offer, stocks, setModal, onClose }) {
+  const s = stocks.find((x) => String(x.address).toLowerCase() === String(offer.token).toLowerCase()) || stocks.find((x) => x.ticker === offer.symbol);
+  const left = useCountdown(offer.expiresAt);
+  const sw = app.swap;
+  const q = sw.quote && sw.quote.summary;
+  const phase = sw.phase;
+  const expired = left === 'Expired' && phase !== 'done' && phase !== 'confirming';
+  const busy = phase === 'quoting' || phase === 'sending' || phase === 'confirming';
+  useEffect(() => { app.prepareSwap(offer); return () => app.resetSwap(); }, [offer.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const label = expired ? 'Expired'
+    : phase === 'quoting' ? 'Getting a live quote…'
+    : phase === 'sending' ? 'Waiting for your wallet…'
+    : phase === 'confirming' ? 'Recording on Base…'
+    : phase === 'done' ? 'Swapped'
+    : phase === 'error' ? 'Try again'
+    : app.viewOnly ? 'Connect wallet to swap' : 'Swap';
+  const act = () => {
+    if (app.viewOnly) { onClose(); setModal(true); return; }
+    if (phase === 'error' && !sw.quote) { app.prepareSwap(offer); return; }
+    app.sendSwap();
+  };
   return (
-    <div className="ax-modal" role="dialog" aria-modal="true" aria-label="Sign to approve" onClick={onClose}>
+    <div className="ax-modal" role="dialog" aria-modal="true" aria-label="Review trade" onClick={onClose}>
       <div className="ax-mcard ax-sign" onClick={(e) => e.stopPropagation()}>
         <div className="ax-mhead">
           <span className="ax-mico"><AI n="shieldCheck" size={26} /></span>
-          <div><h2>Sign to approve</h2><p>{item.reasons && item.reasons[0] ? item.reasons[0] : 'This trade needs your signature.'}</p></div>
+          <div><h2>{phase === 'done' ? 'Swap done' : 'Review trade'}</h2><p>{offer.rationale}</p></div>
           <button type="button" className="ax-x" aria-label="Close" onClick={onClose}><AI n="x" size={18} /></button>
         </div>
         <div className="ax-trade">
           <span className="logo-badge">{s ? <Mark ticker={s.ticker} size={30} /> : null}</span>
-          <div><b>{String(item.side).replace(/^./, (c) => c.toUpperCase())} {units ? units.toFixed(units < 10 ? 2 : 1) + ' ' : ''}{item.symbol ?? (s && s.ticker) ?? 'token'}</b><small>Tokenized stock on Base</small></div>
-          <div className="ax-amt"><b>{money(item.amountUsd)}</b><small>{price ? `about ${money(price)} each` : ''}</small></div>
-          <p>{item.limitPrice ? `Limit price ${money(item.limitPrice)}  ·  ` : ''}Expires in {left}</p>
+          <div><b>{offer.side === 'buy' ? 'Buy' : 'Sell'} {offer.symbol ?? (s && s.ticker) ?? 'token'}</b><small>Tokenized stock on Base</small></div>
+          <div className="ax-amt"><b>{money(offer.amountUsd)}</b><small>{q ? `you receive about ${money(q.amountOutUsd)}` : ''}</small></div>
+          <p>{q && q.gasUsd ? `Network fee about ${money(q.gasUsd)}  ·  ` : ''}{phase === 'done' ? 'Done' : `Offer expires in ${left}`}</p>
         </div>
-        <div className="ax-tags">
-          {st && !st.empty && st.mandateVersion !== undefined && <span><AI n="doc" size={16} />Mandate v{st.mandateVersion}</span>}
-          <span><AI n="shield" size={16} />Policy verified</span>
-        </div>
-        <div className="ax-hash"><small>Decision hash</small><code>{item.tradeHash.slice(0, 14)}…{item.tradeHash.slice(-8)}</code><button type="button" aria-label="Copy hash" onClick={() => copy(item.tradeHash)}><AI n="copy" size={18} /></button></div>
         <div className="ax-who">
-          <div><b><AI n="lock" size={18} />Agent</b><small>Proposes only. It holds no signing key.</small></div>
-          <div className="you"><b><AI n="key" size={18} />You</b><small>Only you can sign this trade.</small></div>
+          <div><b><AI n="lock" size={18} />Agent</b><small>Proposes only. It holds no keys and no funds.</small></div>
+          <div className="you"><b><AI n="key" size={18} />You</b><small>The swap goes from your own wallet.</small></div>
         </div>
-        <p className="ax-fine">Your signature covers this exact trade hash. It cannot release any other trade.</p>
-        {app.error && <p className="ax-err" role="alert">{app.error}</p>}
-        <button type="button" className="ax-signbtn" disabled={sent || expired || app.viewOnly || Boolean(app.busy)} onClick={() => app.signApproval(item)}>{sent ? 'Signed. Your agent places it on its next check' : expired ? 'Expired' : app.viewOnly ? 'Sign on your phone' : app.busy === 'approve' ? 'Waiting for your wallet…' : passkey ? 'Sign with Passkey' : 'Sign with wallet'}</button>
-        <div className="ax-sign2"><button type="button" onClick={onClose}>{sent ? 'Close' : 'Reject trade'}</button></div>
-        {!sent && <p className="ax-fine">Rejecting is just closing this. A trade nobody signs expires as a block.</p>}
+        <p className="ax-fine">The swap fails rather than fill more than 1% worse than quoted. {sw.quote && sw.quote.needsApproval ? 'Your wallet first asks for a one-time approval to spend the exact amount.' : ''}</p>
+        {sw.error && <p className="ax-err" role="alert">{sw.error}</p>}
+        {sw.note && <p className="ax-fine">{sw.note}</p>}
+        {phase === 'done'
+          ? <button type="button" className="ax-signbtn" onClick={() => window.open('https://basescan.org/tx/' + sw.txHash, '_blank', 'noopener')}>View on Basescan</button>
+          : <button type="button" className="ax-signbtn" disabled={busy || expired} onClick={act}>{label}</button>}
+        <div className="ax-sign2"><button type="button" onClick={onClose}>{phase === 'done' ? 'Close' : 'Not now'}</button></div>
+        {phase !== 'done' && <p className="ax-fine">Not now just closes this. An offer nobody swaps expires on its own.</p>}
       </div>
     </div>
   );
@@ -296,14 +307,13 @@ function Live({ sd }) {
 /* ---------- the shell ---------- */
 export default function AppDesktop() {
   const { data: sd } = useStocks();
-  const { data: rec } = useReceipts();
   const { data: tape } = useTape();
-  const { data: st } = useEngineState();
+  const { rec, st } = useMyAgent();
   const d = describe(rec?.receipts ?? []);
   const stocks = sd?.stocks ?? [];
   const app = useApp({ stocks, st });
   const [modal, setModal] = useState(false);
-  const [signItem, setSignItem] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
   const [compiled, setCompiled] = useState(null);
   const taRef = useRef(null);
@@ -318,7 +328,7 @@ export default function AppDesktop() {
   const apv = first((i) => i.status === 'Approved');
   const blk = first((i) => i.status === 'Blocked');
   const wait = first((i) => i.waiting);
-  const pend = app.pending[0];
+  const offer = st && !st.empty && st.offer && st.offer.expiresAt > Date.now() ? st.offer : null;
   const h = holdings(st && !st.empty ? st.paper : null, stocks);
 
   let cards; let cta;
@@ -335,8 +345,8 @@ export default function AppDesktop() {
     cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : miss.length ? `${miss.length} rule${miss.length > 1 ? 's' : ''} to add` : 'All rules accepted') : 'Compile your rules']];
     cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : miss.length ? { label: 'Add missing rules', onClick: addAll } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
   } else {
-    cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Blocked', blk ? blk.what : 'Nothing yet'], ['pulse', 'Needs you', pend ? `${pend.symbol ?? 'Trade'} ${pend.side}, ${money(pend.amountUsd)}` : wait ? wait.what : 'Nothing waiting']];
-    cta = pend ? { label: 'Sign to approve', onClick: () => setSignItem(pend) } : { label: 'Live activity', onClick: () => app.go('live') };
+    cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Blocked', blk ? blk.what : 'Nothing yet'], ['pulse', 'Needs you', offer ? `${offer.symbol ?? 'Trade'} ${offer.side}, ${money(offer.amountUsd)}` : wait ? wait.what : 'Nothing waiting']];
+    cta = offer ? { label: 'Review trade', onClick: () => setReviewOpen(true) } : { label: 'Live activity', onClick: () => app.go('live') };
   }
 
   const latest = d.items[0];
@@ -420,7 +430,7 @@ export default function AppDesktop() {
           </aside>
         </div>
         {modal && <WalletModal app={app} onClose={() => setModal(false)} />}
-        {signItem && <SignModal app={app} item={signItem} stocks={stocks} st={st} onClose={() => setSignItem(null)} />}
+        {reviewOpen && offer && <ReviewModal app={app} offer={offer} stocks={stocks} setModal={setModal} onClose={() => setReviewOpen(false)} />}
       </div>
       <footer className="foot">
         <Link to="/safety" className="foot-pill"><Icon name="shield" size={18} /> Privacy policy</Link>

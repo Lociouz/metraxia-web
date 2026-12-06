@@ -57,22 +57,20 @@ async function verifyMandate(rec) {
   }
 }
 
-function deriveAllowlist(text, stocks) {
-  const out = [];
-  for (const s of stocks) {
-    if (s.address && new RegExp(`\\b${s.ticker}\\b`, 'i').test(text)) out.push({ symbol: s.ticker, address: s.address });
-  }
-  return out;
-}
-
 /** Turns the saved plain-English text into a hashed mandate, using the same compiler as the app. */
-function buildMandate(rec, registry, stocks) {
+function buildMandate(rec, registry) {
   const c = compileMandate(rec.text, { registry });
-  const mi = c?.mandateInput;
-  if (!mi) throw new Error('The mandate text could not be read.');
-  const allowlist = Array.isArray(mi.allowlist) && mi.allowlist.length ? mi.allowlist : deriveAllowlist(rec.text, stocks);
+  if (!c || !c.mandateInput) throw new Error('The mandate text could not be read.');
+  if (!c.ok) {
+    const r = c.rejected[0];
+    throw new Error(`A rule could not be read safely: "${r?.text ?? ''}". ${r?.reason ?? ''}`.trim());
+  }
+  const mi = c.mandateInput;
+  if (mi.maxPositionPct === undefined || mi.approvalAboveUsd === undefined) {
+    throw new Error('A mandate must say how much one stock can be and when to ask the owner.');
+  }
   // The app only lets a wallet sign a mandate after the eligibility step, so signing counts as attesting.
-  return createMandate({ ...mi, allowlist, owner: String(rec.address).toLowerCase(), jurisdictionAttested: true }, Math.floor((rec.receivedAt ?? 0) / 1000) || 1);
+  return createMandate({ ...mi, owner: String(rec.address).toLowerCase(), jurisdictionAttested: true }, Math.floor((rec.receivedAt ?? 0) / 1000) || 1);
 }
 
 const cfgFor = (total) => ({
@@ -110,7 +108,7 @@ async function runOne(addr, ctx) {
     }
 
     let mandate;
-    try { mandate = buildMandate(rec, registry, stocks); }
+    try { mandate = buildMandate(rec, registry); }
     catch (e) {
       await save({ state: 'mandate_error', note: String(e.message || e), offer: null });
       return { address: addr, status: 'mandate_error', message: String(e.message || e) };

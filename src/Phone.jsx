@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './phone.css';
-import { describe, useEngineState, useReceipts, useStocks, useTape } from './data.js';
+import { describe, useMyAgent, useStocks, useTape } from './data.js';
 import { Brand, Hero, Ic, initialTheme, navigate } from './phoneKit.jsx';
 import { HowItWorks, LiveActivity, Overview, Safety } from './screens.jsx';
 import AppPhone from './app/AppPhone.jsx';
@@ -25,9 +25,8 @@ export default function Phone() {
   const anchor = useRef(null);
 
   const { data: sd } = useStocks();
-  const { data: rec } = useReceipts();
   const { data: tape } = useTape();
-  const { data: st } = useEngineState();
+  const { rec, st } = useMyAgent();
   const d = describe(rec?.receipts ?? []);
   const halted = st && !st.empty ? st.halted : undefined;
   const isHalted = halted === true;

@@ -33,7 +33,7 @@ export function ago(ts, now = Date.now()) {
   return Math.round(s / 86400) + 'd';
 }
 
-const DECISIONS = ['decision', 'release', 'release_blocked'];
+const DECISIONS = ['decision', 'release', 'release_blocked', 'execution'];
 
 /** Turns raw signed receipts into what the screens show. Nothing here is invented. */
 export function describe(receipts = []) {
@@ -41,14 +41,15 @@ export function describe(receipts = []) {
   const resolved = new Set(receipts.filter((r) => ['release', 'release_blocked', 'approval_declined'].includes(r.kind)).map((r) => r.tradeHash).filter(Boolean));
   const items = [...list].reverse().map((r) => {
     const t = r.inputs?.token;
-    const ticker = tickerOf(t?.symbol);
     const trade = r.trade;
+    const ticker = tickerOf(t?.symbol) || tickerOf(trade?.symbol);
     const what = trade ? `${ticker} ${trade.side}, $${Number(trade.amountUsd).toLocaleString('en-US', { maximumFractionDigits: 2 })}` : ticker || 'Trade';
     let status = r.verdict === 'approve' ? 'Approved' : r.verdict === 'block' ? 'Blocked' : 'Escalated';
     if (r.kind === 'release') status = 'Approved';
     if (r.kind === 'release_blocked') status = 'Blocked';
+    if (r.kind === 'execution') status = 'Swapped';
     const reason = r.reasons?.[0]?.message;
-    const text = status === 'Approved' ? `${what}. All ${r.checks?.length ?? 14} checks passed.${r.kind === 'release' ? ' Released by your signature.' : ''}` : `${what}. ${reason ?? ''}`.trim();
+    const text = status === 'Swapped' ? `${what}. Swapped from your wallet on Base.` : status === 'Approved' ? `${what}. All ${r.checks?.length ?? 14} checks passed.${r.kind === 'release' ? ' Released by your signature.' : ''}` : `${what}. ${reason ?? ''}`.trim();
     return { r, ticker, trade, what, status, reason, text, ts: r.ts, waiting: r.verdict === 'escalate' && r.kind === 'decision' && !resolved.has(r.tradeHash) };
   });
   const dayAgo = Date.now() - 86400000;
@@ -58,4 +59,70 @@ export function describe(receipts = []) {
   const waiting = items.filter((i) => i.waiting).length;
   const latestInputs = items.find((i) => i.r.inputs)?.r.inputs;
   return { items, total: recent.length, passed, blocked, waiting, portfolioTotalUsd: latestInputs?.portfolioTotalUsd, cashUsd: latestInputs?.cashUsd, count: receipts.length, lastHash: receipts[receipts.length - 1]?.hash };
+}
+
+// ---- the connected wallet's own agent ----
+const APP_KEY = 'mx-app-v1';
+const savedAddress = () => {
+  try {
+    const a = JSON.parse(window.localStorage.getItem(APP_KEY))?.address;
+    return /^0x[0-9a-fA-F]{40}$/.test(String(a ?? '')) ? String(a).toLowerCase() : null;
+  } catch (e) { return null; }
+};
+
+/** Turns the server's per-wallet agent record into the shape the screens already read. */
+function adaptAgent(data) {
+  const a = data?.agent;
+  const receipts = Array.isArray(data?.receipts) ? data.receipts : [];
+  if (!a) return { rec: { receipts }, st: { empty: true, agentInfo: { state: 'none' } } };
+  const rows = Array.isArray(a.rows) ? a.rows : [];
+  const fresh = a.at && Date.now() - a.at < 30 * 60 * 1000;
+  const info = { state: a.state === 'ok' ? (fresh ? 'online' : 'stale') : a.state, at: a.at, note: a.note, offer: a.offer ?? null };
+  const st = {
+    paperMode: false,
+    updatedAt: a.at,
+    halted: false,
+    paper: a.cashUsd === undefined ? null : { cashUsd: a.cashUsd, units: Object.fromEntries(rows.filter((r) => r.units > 0).map((r) => [r.address, r.units])) },
+    pending: [],
+    agentAddress: null,
+    offer: a.offer ?? null,
+    agentInfo: info,
+  };
+  return { rec: { receipts }, st };
+}
+
+/**
+ * The agent that belongs to the wallet connected in the app. Without a connected wallet it falls
+ * back to the public state, exactly as before. With one, it asks the server to run that wallet's
+ * agent (the server limits this to once a minute), then reads the result.
+ */
+export function useMyAgent() {
+  const pubRec = useReceipts();
+  const pubSt = useEngineState();
+  const [address, setAddress] = useState(savedAddress);
+  const [mine, setMine] = useState({ data: null, loading: true });
+  useEffect(() => {
+    const sync = () => setAddress(savedAddress());
+    window.addEventListener('mx-saved', sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener('mx-saved', sync); window.removeEventListener('storage', sync); };
+  }, []);
+  useEffect(() => {
+    if (!address) { setMine({ data: null, loading: false }); return undefined; }
+    let live = true;
+    setMine({ data: null, loading: true });
+    const load = () => fetch(`/api/agent-status?address=${address}`, { cache: 'no-store' })
+      .then((r) => r.json().then((j) => ({ ok: r.ok, status: r.status, j })))
+      .then(({ ok, status, j }) => live && setMine({ data: ok ? j : null, status, loading: false }))
+      .catch(() => live && setMine((m) => ({ ...m, loading: false, offline: true })));
+    const run = () => fetch(`/api/agent-run?address=${address}`, { cache: 'no-store' }).catch(() => {});
+    run().finally(load);
+    const t1 = setInterval(load, 20000);
+    const t2 = setInterval(run, 300000);
+    return () => { live = false; clearInterval(t1); clearInterval(t2); };
+  }, [address]);
+  if (!address) return { address: null, rec: pubRec.data, st: pubSt.data };
+  if (mine.loading && !mine.data) return { address, rec: null, st: null };
+  if (!mine.data) return { address, rec: null, st: { empty: true, agentInfo: { state: mine.status === 503 ? 'storage' : 'unreachable' } } };
+  return { address, ...adaptAgent(mine.data) };
 }

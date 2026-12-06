@@ -2,6 +2,10 @@
 // Connecting only reads your PUBLIC address. Metraxia never asks for a seed phrase or private key.
 const BASE_CHAIN_ID = '0x2105';
 const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+/** Your Base Builder Code. Every swap carries it, so the onchain usage counts for Metraxia. */
+export const BUILDER_CODE = 'bc_9fh2y7w1';
+const SMART_KINDS = new Set(['passkey', 'coinbase']);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const shortAddr = (a) => (a ? a.slice(0, 6) + '…' + a.slice(-4) : '');
 
@@ -9,6 +13,28 @@ function providers() {
   const eth = typeof window !== 'undefined' ? window.ethereum : undefined;
   if (!eth) return [];
   return Array.isArray(eth.providers) && eth.providers.length ? eth.providers : [eth];
+}
+
+/** Wallets that announce themselves (EIP-6963): MetaMask, Rabby, Phantom, Brave and others, even when several are installed. */
+function announced() {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') { resolve([]); return; }
+    const found = [];
+    const on = (e) => { if (e && e.detail && e.detail.provider) found.push(e.detail); };
+    window.addEventListener('eip6963:announceProvider', on);
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
+    setTimeout(() => { window.removeEventListener('eip6963:announceProvider', on); resolve(found); }, 250);
+  });
+}
+const isCoinbase = (d) => /coinbase/i.test((d.info && d.info.rdns) || '') || Boolean(d.provider && d.provider.isCoinbaseWallet);
+
+async function pickInjected() {
+  const found = await announced();
+  const others = found.filter((d) => !isCoinbase(d));
+  const best = others.find((d) => d.info && d.info.rdns === 'io.metamask') || others[0];
+  if (best) return best.provider;
+  const list = providers();
+  return list.find((p) => !p.isCoinbaseWallet) || list[0];
 }
 
 async function switchToBase(provider) {
@@ -39,9 +65,8 @@ export async function connect(kind) {
       throw new Error('Opening the Coinbase Wallet app…');
     }
   } else if (kind === 'browser') {
-    const list = providers();
-    provider = list.find((p) => !p.isCoinbaseWallet) ?? list[0];
-    if (!provider) throw new Error('No browser wallet found. Install MetaMask or Rabby, or pick another option.');
+    provider = await pickInjected();
+    if (!provider) throw new Error("No wallet found in this browser. On a phone, open this page inside your wallet app's browser (MetaMask, Trust, Rabby), or choose Passkey or Coinbase Wallet.");
   } else {
     throw new Error('This option is not available yet.');
   }
@@ -55,6 +80,79 @@ export async function connect(kind) {
 export async function signText(session, message) {
   const hex = '0x' + Array.from(new TextEncoder().encode(message)).map((b) => b.toString(16).padStart(2, '0')).join('');
   return session.provider.request({ method: 'personal_sign', params: [hex, session.address] });
+}
+
+/** ERC-8021 attribution suffix for a Builder Code: codes, length, schema 0, then the 16-byte marker. */
+export function dataSuffix(code = BUILDER_CODE) {
+  const bytes = Array.from(new TextEncoder().encode(code));
+  const hex = bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
+  return '0x' + hex + bytes.length.toString(16).padStart(2, '0') + '00' + '80218021802180218021802180218021';
+}
+
+async function waitReceipt(provider, hash) {
+  for (let i = 0; i < 60; i++) {
+    const r = await provider.request({ method: 'eth_getTransactionReceipt', params: [hash] }).catch(() => null);
+    if (r) {
+      if (r.status === '0x0') throw new Error('The transaction failed on Base. Nothing was swapped.');
+      return r;
+    }
+    await sleep(2000);
+  }
+  throw new Error('The transaction is still pending. Check your wallet, then try again.');
+}
+
+async function callsResult(provider, id) {
+  for (let i = 0; i < 60; i++) {
+    const s = await provider.request({ method: 'wallet_getCallsStatus', params: [id] }).catch(() => null);
+    if (s) {
+      const code = s.status;
+      const receipts = Array.isArray(s.receipts) ? s.receipts : [];
+      if (code === 'FAILED' || (typeof code === 'number' && code >= 400)) throw new Error('The swap did not go through. Nothing was swapped.');
+      if (code === 200 || code === 'CONFIRMED' || code === 'CONFIRMED_ONCHAIN') {
+        if (receipts.some((r) => r && r.status === '0x0')) throw new Error('The swap failed on Base. Nothing was swapped.');
+        const hash = receipts.length ? receipts[receipts.length - 1].transactionHash : undefined;
+        if (!hash) throw new Error('The swap confirmed but the wallet gave no transaction hash.');
+        return hash;
+      }
+    }
+    await sleep(2000);
+  }
+  throw new Error('Still waiting for the swap to confirm. Check your wallet, then try again.');
+}
+
+/**
+ * Sends the swap calls from the user's own wallet, with the Builder Code attached.
+ * Smart wallets (passkey, Coinbase) send them as one batch and the wallet appends the code.
+ * Browser wallets send each call as a transaction with the code appended to its data.
+ * Returns the hash of the swap transaction.
+ */
+export async function sendCalls(session, calls) {
+  const suffix = dataSuffix();
+  const { provider, address, kind } = session;
+  if (SMART_KINDS.has(kind)) {
+    const send = (version) => provider.request({
+      method: 'wallet_sendCalls',
+      params: [{ version, chainId: BASE_CHAIN_ID, from: address, calls, capabilities: { dataSuffix: { value: suffix, optional: true } } }],
+    });
+    let out;
+    try {
+      out = await send('2.0.0');
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      if ((e && e.code === 4001) || /reject|denied|cancel/i.test(msg) || !/version|unsupported|invalid|not supported/i.test(msg)) throw e;
+      out = await send('1.0');
+    }
+    const id = typeof out === 'string' ? out : out && out.id;
+    if (!id) throw new Error('The wallet did not accept the swap request.');
+    return callsResult(provider, id);
+  }
+  await switchToBase(provider);
+  let last;
+  for (const c of calls) {
+    last = await provider.request({ method: 'eth_sendTransaction', params: [{ from: address, to: c.to, value: c.value || '0x0', data: c.data + suffix.slice(2) }] });
+    await waitReceipt(provider, last);
+  }
+  return last;
 }
 
 /** Real USDC balance of an address on Base, read from the public Base RPC. */
