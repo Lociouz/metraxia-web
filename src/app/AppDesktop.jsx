@@ -7,6 +7,7 @@ import { CHIPS, STEPS, agentText, countryList, missingRules, useApp } from './us
 import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
 import { MASCOT } from '../mascot.js';
+import Receipts, { inputsOf, short, statusWord } from './Receipts.jsx';
 
 /* extra icons for the app */
 const X = {
@@ -251,7 +252,7 @@ function ReviewModal({ app, offer, stocks, setModal, onClose }) {
       <div className="ax-mcard ax-sign" onClick={(e) => e.stopPropagation()}>
         <div className="ax-mhead">
           <span className="ax-mico"><AI n="shieldCheck" size={26} /></span>
-          <div><h2>{phase === 'done' ? 'Swap done' : 'Review trade'}</h2><p>{offer.rationale}</p></div>
+          <div><h2>{phase === 'done' ? 'Swap done' : 'Review trade'}</h2><p>{offer.explain || offer.rationale}</p></div>
           <button type="button" className="ax-x" aria-label="Close" onClick={onClose}><AI n="x" size={18} /></button>
         </div>
         <div className="ax-trade">
@@ -264,6 +265,7 @@ function ReviewModal({ app, offer, stocks, setModal, onClose }) {
           <div><b><AI n="lock" size={18} />Agent</b><small>Proposes only. It holds no keys and no funds.</small></div>
           <div className="you"><b><AI n="key" size={18} />You</b><small>The swap goes from your own wallet.</small></div>
         </div>
+        {offer.explainedBy === 'bankr' && <p className="ax-fine">Reason written with Bankr.</p>}
         <p className="ax-fine">The swap fails rather than fill more than 1% worse than quoted. {sw.quote && sw.quote.needsApproval ? 'Your wallet first asks for a one-time approval to spend the exact amount.' : ''}</p>
         {sw.error && <p className="ax-err" role="alert">{sw.error}</p>}
         {sw.note && <p className="ax-fine">{sw.note}</p>}
@@ -314,6 +316,7 @@ export default function AppDesktop() {
   const app = useApp({ stocks, st });
   const [modal, setModal] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [rxOpen, setRxOpen] = useState(null);
   const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
   const [compiled, setCompiled] = useState(null);
   const taRef = useRef(null);
@@ -330,6 +333,7 @@ export default function AppDesktop() {
   const wait = first((i) => i.waiting);
   const offer = st && !st.empty && st.offer && st.offer.expiresAt > Date.now() ? st.offer : null;
   const h = holdings(st && !st.empty ? st.paper : null, stocks);
+  const rxSel = sc === 'receipts' && rxOpen ? d.items.find((i) => i.r.hash === rxOpen) : null;
 
   let cards; let cta;
   if (sc === 'connect') {
@@ -344,13 +348,16 @@ export default function AppDesktop() {
   } else if (sc === 'mandate') {
     cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : miss.length ? `${miss.length} rule${miss.length > 1 ? 's' : ''} to add` : 'All rules accepted') : 'Compile your rules']];
     cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : miss.length ? { label: 'Add missing rules', onClick: addAll } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
+  } else if (rxSel) {
+    cards = [['doc', 'Mandate', rxSel.r.mandateHash ? short(rxSel.r.mandateHash) : 'Not recorded'], ['key', 'Signed', 'By your agent'], [rxSel.status === 'Blocked' ? 'x' : 'check', statusWord(rxSel), rxSel.what]];
+    cta = rxSel.r.txHash ? { label: 'View on Basescan', onClick: () => window.open('https://basescan.org/tx/' + rxSel.r.txHash, '_blank', 'noopener') } : { label: 'Copy receipt', onClick: () => copy(JSON.stringify(rxSel.r, null, 2)) };
   } else {
     cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Blocked', blk ? blk.what : 'Nothing yet'], ['pulse', 'Needs you', offer ? `${offer.symbol ?? 'Trade'} ${offer.side}, ${money(offer.amountUsd)}` : wait ? wait.what : 'Nothing waiting']];
     cta = offer ? { label: 'Review trade', onClick: () => setReviewOpen(true) } : { label: 'Live activity', onClick: () => app.go('live') };
   }
 
   const latest = d.items[0];
-  const market = sc === 'home' || sc === 'live';
+  const market = sc === 'home' || sc === 'live' || sc === 'receipts';
   const nav = [['home', 'home', 'Home'], ['search', 'search', 'Stocks', true], ['mandate', 'grid', 'Mandate'], ['chat', 'chat', 'Chat', true], ['live', 'pulse', 'Live activity']];
 
   return (
@@ -377,6 +384,7 @@ export default function AppDesktop() {
             : sc === 'fund' ? <Fund app={app} />
             : sc === 'mandate' ? <Mandate app={app} text={text} setText={setText} compiled={compiled} setCompiled={setCompiled} taRef={taRef} confirm={confirm} />
             : sc === 'live' ? <Live sd={sd} />
+            : sc === 'receipts' ? <Receipts items={d.items} all={rec?.receipts ?? []} onBack={() => app.go('home')} compact open={rxOpen} setOpen={setRxOpen} />
             : <Home app={app} d={d} st={st} h={h} />
           }</section>
 
@@ -398,6 +406,11 @@ export default function AppDesktop() {
                     ))}
                     {!(tape?.trades ?? []).length && <li className="none">{tape ? 'No large trades right now' : 'Loading…'}</li>}
                   </ul>
+                </>
+              ) : rxSel ? (
+                <>
+                  <h3>Inputs read</h3>
+                  <ul className="ax-today">{inputsOf(rxSel.r).slice(0, 4).map(([ic, label, value]) => <li key={label}><AI n={ic} size={20} />{label}<b>{value}</b></li>)}</ul>
                 </>
               ) : (
                 <>
@@ -423,10 +436,10 @@ export default function AppDesktop() {
                 </div>
               ))}
             </div>
-            <Link to="/safety" className="ax-rec">
+            <a href="#receipts" className="ax-rec" onClick={(e) => { e.preventDefault(); setRxOpen(null); app.go('receipts'); }}>
               <span className="ax-recp">Receipts</span><span className="ax-arrow"><AI n="arrowUR" size={20} /></span>
               <div className="ax-paper2"><b>{latest ? `Receipt ${latest.r.seq}` : 'No receipts yet'}</b><i /><i /><small><AI n="shield" size={16} />{latest ? 'Signed' : 'None yet'}</small></div>
-            </Link>
+            </a>
           </aside>
         </div>
         {modal && <WalletModal app={app} onClose={() => setModal(false)} />}

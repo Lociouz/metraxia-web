@@ -7,6 +7,7 @@ import { DEFAULT_MANDATE_TEXT } from './compile.js';
 import { CHIPS, STEPS, agentText, countryList, missingRules } from './useApp.js';
 import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
+import Receipts from './Receipts.jsx';
 
 const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* ignore */ } };
 const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
@@ -38,7 +39,7 @@ function ReviewSheet({ Ic, app, offer, setModal, onClose }) {
       <div className="ap-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div><h2>{phase === 'done' ? 'Swap done' : 'Review trade'}</h2><p className="sub">{offer.rationale}</p></div>
+          <div><h2>{phase === 'done' ? 'Swap done' : 'Review trade'}</h2><p className="sub">{offer.explain || offer.rationale}</p></div>
           <button type="button" className="iconbtn ap-x" aria-label="Close" onClick={onClose}><Ic n="close" /></button>
         </div>
         <div className="ap-trade">
@@ -47,6 +48,7 @@ function ReviewSheet({ Ic, app, offer, setModal, onClose }) {
           <small>{q ? `You pay about ${money(q.amountInUsd)} and receive about ${money(q.amountOutUsd)}. ${q.gasUsd ? 'Network fee about ' + money(q.gasUsd) + '. ' : ''}` : ''}{phase === 'done' ? 'Done.' : `Offer expires in ${left}`}</small>
         </div>
         <p className="ap-note"><Ic n="shield" s={18} /><span>This swap goes from your own wallet, and it fails rather than fill more than 1% worse than quoted. Metraxia never holds your funds. {sw.quote && sw.quote.needsApproval ? 'Your wallet first asks for a one-time approval to spend the exact amount.' : ''}</span></p>
+        {offer.explainedBy === 'bankr' && <p className="ap-note" style={{ background: 'none', padding: 0 }}>Reason written with Bankr.</p>}
         {sw.error && <p className="ap-err" role="alert">{sw.error}</p>}
         {sw.note && <p className="ap-note" style={{ background: 'none', padding: 0 }}>{sw.note}</p>}
         {phase === 'done'
@@ -93,6 +95,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
     mandate: ['Write your mandate', 'Say your rules in plain English. Nothing is active until you confirm.'],
     home: ['Portfolio', 'Real prices and what your agent has decided.'],
     live: ['Live activity', 'Real prices and large trades on Base.'],
+    receipts: ['Receipts', 'Every decision your agent made, signed.'],
   };
   const [title, lede] = TITLES[sc] ?? TITLES.home;
 
@@ -210,7 +213,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
             {offer && (
               <div className="tile ap-offer" style={{ marginTop: 12 }}>
                 <h3 style={{ fontSize: 19 }}>Your agent suggests a trade</h3>
-                <p>{offer.rationale}</p>
+                <p>{offer.explain || offer.rationale}</p>
                 <button type="button" className="btn main" style={{ marginTop: 12, width: '100%' }} onClick={() => setReviewOpen(true)}>Review trade: {offer.side === 'buy' ? 'Buy' : 'Sell'} {money(offer.amountUsd)} {offer.symbol}</button>
               </div>
             )}
@@ -231,6 +234,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
                   <li key={it.r.seq + it.r.hash}><span className={'gl sm ' + (it.waiting ? 'wait' : it.status === 'Approved' || it.status === 'Swapped' ? '' : 'no')}><Ic n={it.waiting ? 'pulse' : it.status === 'Approved' || it.status === 'Swapped' ? 'check' : 'close'} /></span><div><b>{it.waiting ? 'Escalated' : it.status}</b><p>{it.text}</p></div><time>{since(it.ts)}</time></li>
                 ))}</ul>
               )}
+              {d.items.length > 0 && <button type="button" className="btn ghost" style={{ marginTop: 12, width: '100%' }} onClick={() => app.go('receipts')}>All receipts</button>}
             </div>
             <div className="tile blush ap-form" style={{ marginTop: 12 }}>
               <div className="ap-bar"><b>Wallet</b><code onClick={() => copy(app.saved.address)} style={{ cursor: 'pointer' }}>{shortAddr(app.saved.address)} · tap to copy</code></div>
@@ -238,6 +242,8 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
             </div>
           </>
         )}
+
+        {sc === 'receipts' && <Receipts items={d.items} all={rec?.receipts ?? []} onBack={() => app.go('home')} />}
 
         {sc === 'live' && (
           <>
