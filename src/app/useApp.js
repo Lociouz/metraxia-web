@@ -28,6 +28,7 @@ export function agentText(a) {
   const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m + ' min ago'; };
   switch (a.state) {
     case 'online': return ['Your agent is running', `Last check ${ago(a.at)}.${a.note ? ' ' + a.note : ''}`];
+    case 'halted': return ['Trading is halted', 'Your agent proposes nothing until you resume.'];
     case 'stale': return ['Your agent is catching up', `Last check ${ago(a.at)}. It checks again soon.`];
     case 'idle': return ['Your agent starts after setup', 'Connect your wallet and sign your mandate.'];
     case 'none': return ['Your agent is getting ready', 'It starts within a few minutes of signing your mandate.'];
@@ -51,6 +52,7 @@ export function useApp({ stocks, st }) {
   const [error, setError] = useState('');
   const [balance, setBalance] = useState(null);
   const [signed, setSigned] = useState({});
+  const [haltOverride, setHaltOverride] = useState(null);
 
   const patch = useCallback((p) => setSaved((s) => { const n = { ...s, ...p }; write(n); return n; }), []);
 
@@ -66,7 +68,7 @@ export function useApp({ stocks, st }) {
   const done = [Boolean(saved.address), Boolean(saved.eligible), Boolean(saved.accountDone), Boolean(saved.fundDone), Boolean(saved.mandate)];
   const firstOpen = done.indexOf(false);
   const stepId = firstOpen === -1 ? 'home' : STEPS[firstOpen][0];
-  const allowed = (id) => id === 'live' || id === 'home' || id === 'receipts' || firstOpen === -1 || STEPS.findIndex((s) => s[0] === id) <= firstOpen;
+  const allowed = (id) => id === 'live' || id === 'home' || id === 'receipts' || id === 'settings' || firstOpen === -1 || STEPS.findIndex((s) => s[0] === id) <= firstOpen;
   const screen = view && allowed(view) ? view : stepId;
 
   const go = useCallback((id) => { setError(''); setView(id); }, []);
@@ -162,6 +164,55 @@ export function useApp({ stocks, st }) {
     } finally { setBusy(''); }
   };
 
+  // ---- the kill switch: halt or resume, signed by the owner wallet ----
+  const liveHalted = Boolean(live && live.halted);
+  useEffect(() => { if (haltOverride && liveHalted === haltOverride.halted) setHaltOverride(null); }, [liveHalted, haltOverride]);
+  const halted = haltOverride ? haltOverride.halted : liveHalted;
+  const haltedAt = haltOverride ? haltOverride.at : (live && live.haltedAt) || null;
+  const haltAction = async (action) => {
+    setError(''); setBusy('halt');
+    try {
+      if (viewOnly) throw new Error(VIEW_ONLY);
+      let s = session;
+      if (!s) s = await walletConnect(saved.kind || 'browser');
+      if (s.address.toLowerCase() !== String(saved.address).toLowerCase()) throw new Error('The connected wallet is not the owner wallet. Reconnect the owner wallet.');
+      setSession(s);
+      const message = `Metraxia ${action}\nOwner: ${s.address}\nTime: ${new Date().toISOString()}`;
+      const signature = await signText(s, message);
+      const r = await fetch('/api/halt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: s.address, action, message, signature }) });
+      let j = {};
+      try { j = await r.json(); } catch (e2) { /* ignore */ }
+      if (!r.ok) throw new Error('Signed, but the site could not ' + action + (j.error ? ': ' + j.error + ' (' + r.status + ')' : '') + '. Try again.');
+      setHaltOverride({ halted: action === 'halt', at: j.at || Date.now() });
+      return true;
+    } catch (e) {
+      setError(String(e && e.message ? e.message : e));
+      return false;
+    } finally { setBusy(''); }
+  };
+
+  // ---- any request the owner wallet signs: alerts on or off, deleting the profile ----
+  const ownerRequest = async (path, action) => {
+    setError(''); setBusy(action);
+    try {
+      if (viewOnly) throw new Error(VIEW_ONLY);
+      let s = session;
+      if (!s) s = await walletConnect(saved.kind || 'browser');
+      if (s.address.toLowerCase() !== String(saved.address).toLowerCase()) throw new Error('The connected wallet is not the owner wallet. Reconnect the owner wallet.');
+      setSession(s);
+      const message = `Metraxia ${action}\nOwner: ${s.address}\nTime: ${new Date().toISOString()}`;
+      const signature = await signText(s, message);
+      const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: s.address, action, message, signature }) });
+      let j = {};
+      try { j = await r.json(); } catch (e2) { /* ignore */ }
+      if (!r.ok) throw new Error(j.error ? j.error + ' (' + r.status + ')' : 'Request failed (' + r.status + ')');
+      return j;
+    } catch (e) {
+      setError(String(e && e.message ? e.message : e));
+      return null;
+    } finally { setBusy(''); }
+  };
+
   // ---- review and swap the agent's open trade offer, from the user's own wallet ----
   const [swap, setSwap] = useState({ phase: 'idle' });
   const resetSwap = () => setSwap({ phase: 'idle' });
@@ -226,7 +277,7 @@ export function useApp({ stocks, st }) {
     return () => { alive = false; clearInterval(t); };
   }, [saved.address]);
 
-  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly, usePractice, isSmart, agent, swap, prepareSwap, sendSwap, resetSwap };
+  return { saved, done, screen, stepId, firstOpen, go, back, busy, error, setError, connect, disconnect, setEligible, finishAccount, finishFund, compile, ready, confirmMandate, paper, agentAddress, balance, live, pending, signApproval, signed, useAddress, viewOnly, usePractice, isSmart, agent, swap, prepareSwap, sendSwap, resetSwap, halted, haltedAt, haltAction, ownerRequest };
 }
 
 export const COUNTRIES = 'AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI KH CM CA CV CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW'.split(' ');

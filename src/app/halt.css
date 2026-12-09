@@ -1,0 +1,23 @@
+.hl-lab { margin: 4px 0 0; font-size: 13px; letter-spacing: .08em; color: #8a6a60; }
+.hl-rows { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 14px; }
+.hl-rows li { display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: center; }
+.hl-rows i { width: 30px; height: 30px; border-radius: 50%; background: #4a0d22; color: #ffd9c0; display: grid; place-items: center; }
+.hl-rows b { display: block; font-size: 17px; }
+.hl-rows small { display: block; font-size: 14px; opacity: .65; }
+.hl-note { display: flex; gap: 14px; align-items: center; margin-top: 8px; padding: 14px 18px; border-radius: 22px; background: #f3ddd2; border: 1.5px solid #e8c3bc; color: #4a2a2e; }
+.hl-note p { margin: 0; font-size: 15px; line-height: 1.4; }
+.hl-banner { flex: none; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 16px; align-items: center; padding: 20px 26px 22px; border-radius: 34px; background: linear-gradient(135deg, #2a0613, #1b050f); border: 2px solid rgba(255,199,161,.5); }
+.hl-ico { width: 60px; height: 60px; border-radius: 50%; background: #ffd2b0; color: #4a0d22; display: grid; place-items: center; }
+.hl-banner h3 { margin: 0; font: 800 38px var(--head); letter-spacing: .06em; }
+.hl-when { margin: 0; color: #ffb08a; font-size: 18px; }
+.hl-txt { grid-column: 1 / 3; margin: 0; font-size: 16px; color: rgba(255,230,215,.85); }
+.hl-resume { grid-column: 3; grid-row: 2; height: 48px; padding: 0 28px; border: 0; border-radius: 26px; background: #ffd2b0; color: #4a0d22; font: 700 17px var(--head); cursor: pointer; }
+.hl-resume:disabled { opacity: .6; cursor: default; }
+.hl-h { flex: none; margin: 4px 0 0; font: 700 20px var(--head); color: #ffd9c0; }
+.hl-stop { flex: none; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hl-stop li { display: flex; align-items: center; gap: 14px; height: 48px; padding: 0 18px; border-radius: 26px; background: rgba(40,6,20,.55); border: 1px solid rgba(255,199,161,.12); font-size: 17px; }
+.hl-stop i { width: 26px; height: 26px; border-radius: 50%; background: #f2a982; color: #4a0d22; display: grid; place-items: center; font-style: normal; font-size: 13px; }
+.hl-stop em { margin-left: auto; font-style: normal; color: #ffcfae; }
+.hl-safe { flex: none; display: flex; gap: 12px; align-items: center; margin: 0; color: #ffb08a; font-size: 17px; }
+.hl-err { margin: 8px 0 0; font-size: 14px; opacity: .85; }
+.hl-link { border: 0; background: none; padding: 0 0 0 10px; color: #ffd9c0; text-decoration: underline; font: inherit; cursor: pointer; }

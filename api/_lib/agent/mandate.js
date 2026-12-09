@@ -39,6 +39,16 @@ export function validateMandate(m) {
   if (isNum(m.approvalAboveUsd) && isNum(m.hardTradeLimitUsd) && m.approvalAboveUsd > m.hardTradeLimitUsd) {
     errors.push('approvalAboveUsd cannot exceed hardTradeLimitUsd');
   }
+  if (m.sellRules !== undefined) {
+    if (!Array.isArray(m.sellRules) || m.sellRules.length > 6) errors.push('sellRules must be a list of at most 6 rules');
+    else {
+      for (const r of m.sellRules) {
+        const ok = r && /^0x[0-9a-fA-F]+$/.test(String(r.address)) && (r.side === 'stop' || r.side === 'take') && isNum(r.priceUsd) && r.priceUsd > 0
+          && r.qty && (r.qty.type === 'all' || (r.qty.type === 'pct' && isNum(r.qty.pct) && r.qty.pct > 0 && r.qty.pct < 100));
+        if (!ok) errors.push('a sell rule is not valid');
+      }
+    }
+  }
   return errors;
 }
 
@@ -58,6 +68,7 @@ export function createMandate(input, version = 1) {
     ),
     allowlist: (input.allowlist ?? []).map((a) => ({ ...a, address: String(a.address).toLowerCase() })),
   };
+  if (input.sellRules !== undefined) merged.sellRules = input.sellRules.map((r) => ({ ...r, address: String(r.address).toLowerCase() }));
   const errors = validateMandate(merged);
   if (errors.length) throw new Error('Invalid mandate: ' + errors.join('; '));
   const hash = hashOf(merged);

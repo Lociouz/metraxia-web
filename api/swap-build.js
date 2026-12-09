@@ -39,6 +39,8 @@ export default async function handler(req, res) {
     const { address, offerId } = req.body ?? {};
     if (!ADDR.test(String(address))) return fail(res, 400, 'bad address');
     const owner = String(address).toLowerCase();
+    const haltRaw = await redis(['GET', `mx:halt:${owner}`]);
+    if (haltRaw && JSON.parse(haltRaw).halted) return fail(res, 409, 'Trading is halted. Resume trading first.');
     const raw = await redis(['GET', `mx:agent:${owner}`]);
     const offer = raw ? JSON.parse(raw).offer : null;
     if (!offer || offer.id !== offerId) return fail(res, 409, 'This trade offer is no longer available. Your agent will make a new one.');

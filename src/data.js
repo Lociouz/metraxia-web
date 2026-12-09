@@ -77,11 +77,13 @@ function adaptAgent(data) {
   if (!a) return { rec: { receipts }, st: { empty: true, agentInfo: { state: 'none' } } };
   const rows = Array.isArray(a.rows) ? a.rows : [];
   const fresh = a.at && Date.now() - a.at < 30 * 60 * 1000;
-  const info = { state: a.state === 'ok' ? (fresh ? 'online' : 'stale') : a.state, at: a.at, note: a.note, offer: a.offer ?? null };
+  const halt = data?.halt && data.halt.halted ? data.halt : null;
+  const info = { state: halt ? 'halted' : a.state === 'ok' ? (fresh ? 'online' : 'stale') : a.state, at: a.at, note: a.note, offer: a.offer ?? null };
   const st = {
     paperMode: false,
     updatedAt: a.at,
-    halted: false,
+    halted: Boolean(halt),
+    haltedAt: halt ? halt.at : null,
     paper: a.cashUsd === undefined ? null : { cashUsd: a.cashUsd, units: Object.fromEntries(rows.filter((r) => r.units > 0).map((r) => [r.address, r.units])) },
     pending: [],
     agentAddress: null,

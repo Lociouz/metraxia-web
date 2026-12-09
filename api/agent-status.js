@@ -15,9 +15,10 @@ export default async function handler(req, res) {
     const rawAgent = await redis(['GET', `mx:agent:${address}`]);
     const rawReceipts = await redis(['LRANGE', `mx:rcpt:${address}`, '-30', '-1']);
     const receipts = (rawReceipts ?? []).map((r) => { try { return JSON.parse(r); } catch { return null; } }).filter(Boolean);
+    const rawHalt = await redis(['GET', `mx:halt:${address}`]);
     let signer = null;
     try { signer = signerFromEnv().publicHex; } catch { /* not set yet */ }
-    return res.status(200).json({ agent: rawAgent ? JSON.parse(rawAgent) : null, receipts, signer });
+    return res.status(200).json({ agent: rawAgent ? JSON.parse(rawAgent) : null, receipts, signer, halt: rawHalt ? JSON.parse(rawHalt) : null });
   } catch (e) {
     return res.status(502).json({ error: 'storage error', message: String(e.message || e) });
   }

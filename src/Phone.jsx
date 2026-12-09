@@ -5,6 +5,7 @@ import { Brand, Hero, Ic, initialTheme, navigate } from './phoneKit.jsx';
 import { HowItWorks, LiveActivity, Overview, Safety } from './screens.jsx';
 import AppPhone from './app/AppPhone.jsx';
 import { STEPS, useApp } from './app/useApp.js';
+import './app/halt.css';
 import { shortAddr } from './app/wallet.js';
 import { useRoute } from './ui.jsx';
 
@@ -37,6 +38,7 @@ export default function Phone() {
   const copyAddr = () => { try { navigator.clipboard.writeText(app.saved.address); } catch (e) { /* ignore */ } setCopied(true); setTimeout(() => setCopied(false), 1600); };
   const fabRef = useRef(null);
   const inApp = screen === 'app';
+  const killMode = inApp && Boolean(app.saved.address && app.saved.mandate);
 
   const go = (path, anchorId) => {
     anchor.current = anchorId || null;
@@ -104,7 +106,7 @@ export default function Phone() {
 
         <nav className="dock" aria-label={inApp ? 'App' : 'Main'}>
           {inApp ? APP_TABS1.map(appTab) : TABS.map(tab)}
-          <button type="button" className="fab" aria-label={inApp ? 'What is next' : 'About launching the app'} aria-haspopup="dialog" onClick={() => { setDrawer(false); setFabSheet(true); }}><Ic n="up" s={26} /></button>
+          <button type="button" className="fab" aria-label={killMode ? (isHalted ? 'Trading halted, resume trading' : 'Kill switch, halt all trading') : inApp ? 'What is next' : 'About launching the app'} aria-haspopup="dialog" onClick={() => { setDrawer(false); if (killMode) setSheet(true); else setFabSheet(true); }}><Ic n={killMode ? 'power' : 'up'} s={26} /></button>
           {inApp ? APP_TABS2.map(appTab) : TABS2.map(tab)}
         </nav>
 
@@ -137,9 +139,10 @@ export default function Phone() {
           <div className="grab" />
           <div className="big"><Ic n="power" s={26} /></div>
           <h2 id="mx-sheet-title">{isHalted ? 'Trading halted' : 'Kill switch'}</h2>
-          <p>{isHalted ? 'All trading is off. Only your signature can turn it back on.' : "Halting from this site isn't connected yet. It arrives with the app screens."}</p>
+          <p>{isHalted ? 'All trading is off. Only your signature can turn it back on.' : 'Your agent stops proposing trades and open offers are cancelled. Only you can resume, with your wallet signature.'}</p>
+          {app.error && app.busy !== 'halt' && <p className="hl-err" role="alert">{app.error}</p>}
           <div className="btns">
-            <button type="button" className="btn main" onClick={() => goFromSheet('/app')}>{isHalted ? 'Resume with signature' : 'Open app'}</button>
+            <button type="button" className="btn main" disabled={app.busy === 'halt'} onClick={() => { if (!app.saved.address || app.viewOnly) { goFromSheet('/app'); return; } app.haltAction(isHalted ? 'resume' : 'halt').then((ok) => { if (ok) setSheet(false); }); }}>{app.busy === 'halt' ? 'Waiting for your wallet…' : !app.saved.address || app.viewOnly ? 'Open app to connect wallet' : isHalted ? 'Resume trading' : 'Halt trading now'}</button>
             <button type="button" className="btn ghost" onClick={() => setSheet(false)}>Close</button>
           </div>
         </div>

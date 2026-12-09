@@ -8,6 +8,8 @@ import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
 import { MASCOT } from '../mascot.js';
 import Receipts, { inputsOf, short, statusWord } from './Receipts.jsx';
+import { HaltModal, HaltedMain } from './Halt.jsx';
+import Settings, { YourData } from './Settings.jsx';
 
 /* extra icons for the app */
 const X = {
@@ -197,7 +199,7 @@ function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) 
   );
 }
 
-function Home({ app, d, st, h }) {
+function Home({ app, d, st, h, onHalt }) {
   const paper = Boolean(h && st && !st.empty && st.paperMode);
   const value = h ? h.total : d.portfolioTotalUsd;
   return (
@@ -221,7 +223,7 @@ function Home({ app, d, st, h }) {
         <div className="ax-empty"><AI n="lock" size={26} /><div><b>Positions</b><p>Your holdings appear here once your agent holds something. Nothing is estimated.</p></div></div>
       )}
       <div className="ax-stats"><div><b>{d.total}</b><span>Trades checked</span></div><div><b>{d.blocked}</b><span>Blocked</span></div><div><b>{d.waiting}</b><span>Waiting for you</span></div></div>
-      {app.saved.mandate && <p className="ax-foot">Mandate signed {since(Date.parse(app.saved.mandate.at))}</p>}
+      {app.saved.mandate && <p className="ax-foot">Mandate signed {since(Date.parse(app.saved.mandate.at))}<button type="button" className="hl-link" onClick={onHalt}>Kill switch</button></p>}
     </>
   );
 }
@@ -317,6 +319,7 @@ export default function AppDesktop() {
   const [modal, setModal] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [rxOpen, setRxOpen] = useState(null);
+  const [haltMode, setHaltMode] = useState(null);
   const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
   const [compiled, setCompiled] = useState(null);
   const taRef = useRef(null);
@@ -333,6 +336,8 @@ export default function AppDesktop() {
   const wait = first((i) => i.waiting);
   const offer = st && !st.empty && st.offer && st.offer.expiresAt > Date.now() ? st.offer : null;
   const h = holdings(st && !st.empty ? st.paper : null, stocks);
+  const halted = app.halted;
+  const showHalt = halted && sc === 'home';
   const rxSel = sc === 'receipts' && rxOpen ? d.items.find((i) => i.r.hash === rxOpen) : null;
 
   let cards; let cta;
@@ -348,6 +353,9 @@ export default function AppDesktop() {
   } else if (sc === 'mandate') {
     cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : miss.length ? `${miss.length} rule${miss.length > 1 ? 's' : ''} to add` : 'All rules accepted') : 'Compile your rules']];
     cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : miss.length ? { label: 'Add missing rules', onClick: addAll } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
+  } else if (showHalt) {
+    cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Cancelled', 'Open trade offers'], ['lock', 'Halted', app.haltedAt ? `By you, ${new Date(app.haltedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'By you']];
+    cta = { label: 'Resume trading', onClick: () => setHaltMode('resume') };
   } else if (rxSel) {
     cards = [['doc', 'Mandate', rxSel.r.mandateHash ? short(rxSel.r.mandateHash) : 'Not recorded'], ['key', 'Signed', 'By your agent'], [rxSel.status === 'Blocked' ? 'x' : 'check', statusWord(rxSel), rxSel.what]];
     cta = rxSel.r.txHash ? { label: 'View on Basescan', onClick: () => window.open('https://basescan.org/tx/' + rxSel.r.txHash, '_blank', 'noopener') } : { label: 'Copy receipt', onClick: () => copy(JSON.stringify(rxSel.r, null, 2)) };
@@ -357,7 +365,7 @@ export default function AppDesktop() {
   }
 
   const latest = d.items[0];
-  const market = sc === 'home' || sc === 'live' || sc === 'receipts';
+  const market = sc === 'home' || sc === 'live' || sc === 'receipts' || sc === 'settings';
   const nav = [['home', 'home', 'Home'], ['search', 'search', 'Stocks', true], ['mandate', 'grid', 'Mandate'], ['chat', 'chat', 'Chat', true], ['live', 'pulse', 'Live activity']];
 
   return (
@@ -368,11 +376,11 @@ export default function AppDesktop() {
             <Link to="/" className="ax-logo" aria-label="Metraxia home"><img src={MASCOT} alt="Metraxia mascot" draggable="false" style={{ width: '100%', height: '100%', display: 'block', borderRadius: '50%', objectFit: 'cover' }} /></Link>
             <div className="ax-nav">
               {nav.map(([id, ic, label, off]) => (
-                <button key={id} type="button" className={sc === id || (id === 'home' && sc !== 'live' && sc !== 'mandate') ? 'on' : ''} aria-label={label} title={label} aria-disabled={off ? 'true' : undefined} onClick={() => (off ? null : app.go(id))}><AI n={ic} size={24} /></button>
+                <button key={id} type="button" className={sc === id || (id === 'home' && sc !== 'live' && sc !== 'mandate' && sc !== 'settings') ? 'on' : ''} aria-label={label} title={label} aria-disabled={off ? 'true' : undefined} onClick={() => (off ? null : app.go(id))}><AI n={ic} size={24} /></button>
               ))}
             </div>
             <Link to="/safety" className="ax-shield" aria-label="Safety"><AI n="shield" size={26} /></Link>
-            <button type="button" className={'ax-wallet' + (app.saved.address ? ' on' : '')} aria-label={app.saved.address ? 'Disconnect wallet' : 'Connect wallet'} onClick={() => { if (!app.saved.address) setModal(true); else if (window.confirm('Disconnect this wallet? Your setup on this device will be cleared.')) app.disconnect(); }}><AI n="wallet" size={28} /></button>
+            <button type="button" className={'ax-wallet' + (app.saved.address ? ' on' : '')} aria-label={app.saved.address ? 'Settings' : 'Connect wallet'} title={app.saved.address ? 'Settings' : 'Connect wallet'} onClick={() => { if (!app.saved.address) setModal(true); else app.go('settings'); }}><AI n="wallet" size={28} /></button>
           </aside>
 
           <button type="button" className="ax-back" aria-label="Back" aria-disabled={sc === 'connect' ? 'true' : undefined} onClick={() => (sc === 'connect' ? null : app.back())}><AI n="back" size={26} /></button>
@@ -384,8 +392,10 @@ export default function AppDesktop() {
             : sc === 'fund' ? <Fund app={app} />
             : sc === 'mandate' ? <Mandate app={app} text={text} setText={setText} compiled={compiled} setCompiled={setCompiled} taRef={taRef} confirm={confirm} />
             : sc === 'live' ? <Live sd={sd} />
+            : sc === 'settings' ? <Settings app={app} halted={halted} onHalt={() => setHaltMode(halted ? 'resume' : 'halt')} />
             : sc === 'receipts' ? <Receipts items={d.items} all={rec?.receipts ?? []} onBack={() => app.go('home')} compact open={rxOpen} setOpen={setRxOpen} />
-            : <Home app={app} d={d} st={st} h={h} />
+            : showHalt ? <HaltedMain at={app.haltedAt} value={h ? h.total : d.portfolioTotalUsd} busy={app.busy === 'halt'} onResume={() => setHaltMode('resume')} />
+            : <Home app={app} d={d} st={st} h={h} onHalt={() => setHaltMode('halt')} />
           }</section>
 
           <section className="ax-bottom">
@@ -396,6 +406,13 @@ export default function AppDesktop() {
                   <ol>{STEPS.map(([id, label], i) => (
                     <li key={id} className={app.done[i] ? 'done' : i === app.firstOpen ? 'cur' : ''}><span>{app.done[i] ? <AI n="check" size={16} /> : i + 1}</span>{label}</li>
                   ))}</ol>
+                </>
+              ) : sc === 'settings' ? (
+                <YourData app={app} />
+              ) : showHalt ? (
+                <>
+                  <h3>To resume</h3>
+                  <ol>{['Sign with your wallet', 'Agent restarts on your signed mandate', 'Checks run again on every trade'].map((t, i) => <li key={t} className={i === 0 ? 'cur' : ''}><span>{i + 1}</span>{t}</li>)}</ol>
                 </>
               ) : sc === 'live' ? (
                 <>
@@ -420,14 +437,14 @@ export default function AppDesktop() {
               )}
             </div>
             <div className="ax-checks">
-              <div className="ax-chh"><span>Trade checks</span>{market ? null : <em>Ready</em>}</div>
+              <div className="ax-chh"><span>Trade checks</span>{halted ? <em>Halt is on</em> : market ? null : <em>Ready</em>}</div>
               <div className="ax-chips">{CHIPS.map((c) => <span key={c}>{c}</span>)}</div>
               <div className="ax-dash"><i /><i /><i /><i /><i /></div>
             </div>
           </section>
 
           <aside className="ax-side">
-            <div className="ax-pill">{market ? <><AI n={sd && sd.marketOpen ? 'sun' : 'moon'} size={20} />{sd ? (sd.marketOpen ? 'Market open' : 'Market closed') : 'Market'}</> : app.saved.address ? <><i className="ax-dot" /><code title="Click to copy your full address" style={{ cursor: 'pointer' }} onClick={() => copy(app.saved.address)}>{shortAddr(app.saved.address)}</code></> : <><AI n="wallet" size={20} />Not connected</>}</div>
+            <div className="ax-pill">{halted && market ? <><AI n="lock" size={20} />Trading halted</> : market ? <><AI n={sd && sd.marketOpen ? 'sun' : 'moon'} size={20} />{sd ? (sd.marketOpen ? 'Market open' : 'Market closed') : 'Market'}</> : app.saved.address ? <><i className="ax-dot" /><code title="Click to copy your full address" style={{ cursor: 'pointer' }} onClick={() => copy(app.saved.address)}>{shortAddr(app.saved.address)}</code></> : <><AI n="wallet" size={20} />Not connected</>}</div>
             <div className="ax-stack">
               {cards.map(([ic, t, s], i) => (
                 <div key={t} className={'ax-card c' + i}>
@@ -443,6 +460,7 @@ export default function AppDesktop() {
           </aside>
         </div>
         {modal && <WalletModal app={app} onClose={() => setModal(false)} />}
+        {haltMode && <HaltModal app={app} mode={haltMode} onClose={() => setHaltMode(null)} onNeedWallet={() => { setHaltMode(null); setModal(true); }} />}
         {reviewOpen && offer && <ReviewModal app={app} offer={offer} stocks={stocks} setModal={setModal} onClose={() => setReviewOpen(false)} />}
       </div>
       <footer className="foot">

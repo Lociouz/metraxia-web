@@ -5,6 +5,7 @@ import { describe, useMyAgent, useStocks, useTape } from './data.js';
 import { Brand, Hero as KitHero, Ic, initialTheme, navigate } from './phoneKit.jsx';
 import AppPhone from './app/AppPhone.jsx';
 import { useApp } from './app/useApp.js';
+import './app/halt.css';
 import { shortAddr } from './app/wallet.js';
 import { HowItWorks, LiveActivity, Overview, Safety } from './screens.jsx';
 import { useRoute } from './ui.jsx';
@@ -93,9 +94,10 @@ export default function Wide() {
         <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="mx-sheet-title">
           <div className="big"><Ic n="power" s={52} /></div>
           <h2 id="mx-sheet-title">{isHalted ? 'Trading halted' : 'Kill switch'}</h2>
-          <p>{isHalted ? 'All trading is off. Only your signature can turn it back on.' : "Halting from this site isn't connected yet. It arrives with the app screens."}</p>
+          <p>{isHalted ? 'All trading is off. Only your signature can turn it back on.' : 'Your agent stops proposing trades and open offers are cancelled. Only you can resume, with your wallet signature.'}</p>
+          {app.error && app.busy !== 'halt' && <p className="hl-err" role="alert">{app.error}</p>}
           <div className="btns">
-            <button type="button" className="btn main" onClick={() => go('/app')}>{isHalted ? 'Resume with signature' : 'Open app'}</button>
+            <button type="button" className="btn main" disabled={app.busy === 'halt'} onClick={() => { if (!app.saved.address || app.viewOnly) { go('/app'); return; } app.haltAction(isHalted ? 'resume' : 'halt').then((ok) => { if (ok) setSheet(false); }); }}>{app.busy === 'halt' ? 'Waiting for your wallet…' : !app.saved.address || app.viewOnly ? 'Open app to connect wallet' : isHalted ? 'Resume trading' : 'Halt trading now'}</button>
             <button type="button" className="btn ghost" onClick={() => setSheet(false)}>Close</button>
           </div>
         </div>

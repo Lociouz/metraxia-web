@@ -40,6 +40,13 @@ const RE = {
   always: new RegExp(`^(?:do not|don'?t|never)\\s+trade\\s+(?:a\\s+stock\\s+|any\\s+stock\\s+)?(?:while|when)\\s+${COND}(?:\\s+or\\s+${COND})?$`, 'i'),
 };
 
+// Sell rules: how much, which stock, and a PRICE. Percent gains and losses need the purchase price, which is not recorded, so they are rejected.
+const QTY = '(all|half|\\d[\\d,]*(?:\\.\\d+)?\\s*%)(?:\\s+of)?';
+const SELL_TAIL = '(?:\\s+(?:a|per)\\s+share)?$';
+RE.sellStop = new RegExp(`^sell\\s+${QTY}\\s+(?:my\\s+)?([A-Za-z.]+)\\s+(?:if|when)\\s+(?:its|the)\\s+price\\s+(?:falls|drops|dips)\\s+(?:to|below|under)\\s+${MONEY}${SELL_TAIL}`, 'i');
+RE.sellTake = new RegExp(`^sell\\s+${QTY}\\s+(?:my\\s+)?([A-Za-z.]+)\\s+(?:if|when)\\s+(?:its|the)\\s+price\\s+(?:reaches|hits|rises\\s+to|rises\\s+above|climbs\\s+to|climbs\\s+above|goes\\s+(?:up\\s+)?(?:to|above))\\s+${MONEY}${SELL_TAIL}`, 'i');
+const MAX_SELL_RULES = 6;
+
 const num = (s) => Number(String(s).replace(/,/g, ''));
 const clean = (text) =>
   String(text ?? '')
@@ -49,7 +56,9 @@ const clean = (text) =>
     .filter(Boolean);
 
 const EXAMPLES =
-  'Reword it like one of these: "No single stock above 20%." "Never sell AAPL below $150." "Rebalance weekly." "Ask me before any trade above $500."';
+  'Reword it like one of these: "No single stock above 20%." "Never sell AAPL below $150." "Sell all AAPL when its price falls to $160." "Rebalance weekly." "Ask me before any trade above $500."';
+
+const qtyWord = (q) => (q.type === 'all' ? 'all' : `${q.pct}% of`);
 
 /** Rules, written back out as plain English from the structured result. */
 function readBackOf(input) {
@@ -59,6 +68,7 @@ function readBackOf(input) {
     const sym = input.allowlist.find((a) => a.address === addr)?.symbol;
     if (sym) parts.push(`Never sell ${sym} below $${usd}.`);
   }
+  for (const r of input.sellRules ?? []) parts.push(`Sell ${qtyWord(r.qty)} ${r.symbol} when its price ${r.side === 'stop' ? 'falls to' : 'reaches'} $${r.priceUsd}.`);
   if (input.rebalance) parts.push(`Rebalance ${NAME[input.rebalance.everyDays]}.`);
   if (input.approvalAboveUsd !== undefined) parts.push(`Ask me before any trade above $${input.approvalAboveUsd}.`);
   return parts.join(' ');
@@ -69,6 +79,7 @@ const signature = (input) =>
     a: input.allowlist.map((x) => `${x.symbol}:${x.address}`),
     c: input.maxPositionPct ?? null,
     f: Object.entries(input.priceFloors).sort(),
+    s: (input.sellRules ?? []).map((r) => `${r.symbol}:${r.side}:${r.priceUsd}:${r.qty.type}:${r.qty.pct ?? ''}`).sort(),
     r: input.rebalance?.everyDays ?? null,
     p: input.approvalAboveUsd ?? null,
   });
@@ -81,6 +92,7 @@ function readOnce(text, registry) {
   const sentences = clean(text);
   const state = {};
   let alwaysOn = false;
+  const sellRules = [];
 
   const single = (key, value, s, label, line) => {
     if (state[key] !== undefined) {
@@ -127,6 +139,28 @@ function readOnce(text, registry) {
       }
       input.priceFloors[addr] = usd;
       understood.push(`Never sell ${sym} below $${usd} per share (multiplier-adjusted)`);
+    } else if ((m = s.match(RE.sellStop) || s.match(RE.sellTake))) {
+      const side = RE.sellStop.test(s) ? 'stop' : 'take';
+      const qw = m[1].toLowerCase();
+      const sym = m[2].toUpperCase();
+      const usd = num(m[3]);
+      const pct = qw === 'all' ? 100 : qw === 'half' ? 50 : num(qw.replace('%', ''));
+      if (!registry[sym]) { reject(s, `Unknown stock ${sym}.`); continue; }
+      if (!held.has(sym)) { reject(s, `${sym} is not in your approved stocks. Add it to the "Hold ..." rule first.`); continue; }
+      if (!(usd > 0)) { reject(s, 'The price in a sell rule must be more than $0.'); continue; }
+      if (!(pct > 0 && pct <= 100)) { reject(s, 'The amount to sell must be more than 0% and at most 100%.'); continue; }
+      const qty = pct === 100 ? { type: 'all' } : { type: 'pct', pct };
+      const prior = sellRules.find((r) => r.symbol === sym && r.side === side);
+      if (prior) {
+        if (prior.priceUsd !== usd || prior.qty.type !== qty.type || prior.qty.pct !== qty.pct) reject(s, `This conflicts with an earlier ${side === 'stop' ? 'stop-loss' : 'take-profit'} rule for ${sym}. Say it once.`);
+        continue;
+      }
+      if (sellRules.length >= MAX_SELL_RULES) { reject(s, `At most ${MAX_SELL_RULES} sell rules.`); continue; }
+      sellRules.push({ symbol: sym, address: String(registry[sym]).toLowerCase(), side, priceUsd: usd, qty, text: s });
+    } else if (/^sell\b/i.test(s)) {
+      reject(s, /%/.test(s) && /\b(gain|gains|gained|profit|up|down|loss|lose|loses|drop|drops|fall|falls|rise|rises|dip|dips)\b/i.test(s)
+        ? 'Percent gains and losses are not supported yet, because Metraxia does not record what you paid. Use a price instead, like "Sell all AAPL when its price falls to $140."'
+        : 'A sell rule needs three things: how much, which stock, and a price. Example: "Sell half of AAPL when its price reaches $250."');
     } else if ((m = s.match(RE.rebal1) || s.match(RE.rebal2))) {
       const word = m[1].toLowerCase();
       const name = EVERY[word] ? word : EVERY_UNIT[word];
@@ -143,6 +177,15 @@ function readOnce(text, registry) {
     }
   }
 
+  // A stop-loss must sit above the price floor for that stock, or the floor would block it every time.
+  for (const r of sellRules) {
+    const floor = input.priceFloors[registry[r.symbol]];
+    const other = sellRules.find((x) => x.symbol === r.symbol && x.side !== r.side);
+    if (r.side === 'stop' && floor !== undefined && r.priceUsd <= floor) { reject(r.text, `Your price floor for ${r.symbol} is $${floor}, so a stop-loss at $${r.priceUsd} would always be blocked. Set the stop above the floor.`); continue; }
+    if (r.side === 'stop' && other && r.priceUsd >= other.priceUsd) { reject(r.text, `The stop-loss for ${r.symbol} must be below its take-profit price.`); continue; }
+    input.sellRules = [...(input.sellRules ?? []), { symbol: r.symbol, address: r.address, side: r.side, priceUsd: r.priceUsd, qty: r.qty }];
+    understood.push(`If ${r.symbol}'s price ${r.side === 'stop' ? 'falls to' : 'reaches'} $${r.priceUsd}, the agent proposes selling ${r.qty.type === 'all' ? 'all' : r.qty.pct + '%'} of your holding. You approve every sale.`);
+  }
   if (state.cap !== undefined) input.maxPositionPct = state.cap;
   if (state.rebalance !== undefined) input.rebalance = { everyDays: state.rebalance };
   if (state.approve !== undefined) input.approvalAboveUsd = state.approve;

@@ -8,6 +8,7 @@ import { CHIPS, STEPS, agentText, countryList, missingRules } from './useApp.js'
 import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
 import Receipts from './Receipts.jsx';
+import Settings from './Settings.jsx';
 
 const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* ignore */ } };
 const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
@@ -96,6 +97,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
     home: ['Portfolio', 'Real prices and what your agent has decided.'],
     live: ['Live activity', 'Real prices and large trades on Base.'],
     receipts: ['Receipts', 'Every decision your agent made, signed.'],
+    settings: ['Settings', 'Wallet, alerts and your data.'],
   };
   const [title, lede] = TITLES[sc] ?? TITLES.home;
 
@@ -238,10 +240,13 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
             </div>
             <div className="tile blush ap-form" style={{ marginTop: 12 }}>
               <div className="ap-bar"><b>Wallet</b><code onClick={() => copy(app.saved.address)} style={{ cursor: 'pointer' }}>{shortAddr(app.saved.address)} · tap to copy</code></div>
+              <button type="button" className="btn ghost" onClick={() => app.go('settings')}>Settings and alerts</button>
               <button type="button" className="btn ghost" onClick={() => { if (window.confirm('Disconnect this wallet? Your setup on this device will be cleared.')) app.disconnect(); }}>Disconnect wallet</button>
             </div>
           </>
         )}
+
+        {sc === 'settings' && <Settings phone app={app} halted={app.halted} onHalt={() => { if (app.halted ? window.confirm('Resume trading? You will sign with your wallet.') : window.confirm('Halt all trading? Your agent stops proposing trades and open offers are cancelled. Only you can resume, with your wallet signature.')) app.haltAction(app.halted ? 'resume' : 'halt'); }} />}
 
         {sc === 'receipts' && <Receipts items={d.items} all={rec?.receipts ?? []} onBack={() => app.go('home')} />}
 

@@ -15,6 +15,9 @@ import { totalValue, positionValue } from './checks.js';
 import { decide } from './engine.js';
 import { readBalances } from './chain.js';
 import { signerFromEnv } from './keys.js';
+import { explainDecision } from '../bankr.js';
+import { proposeSellRule } from './sellrules.js';
+import { sendAlert } from '../notify.js';
 
 const OFFER_TTL_MS = 15 * 60 * 1000;
 const NEXT_PROPOSAL_MS = 30 * 60 * 1000;
@@ -137,8 +140,18 @@ async function runOne(addr, ctx) {
     let note = total > 0 ? 'No trade needed.' : 'No funds on Base yet. Add USDC to this wallet and your agent starts.';
     let verdict = null;
 
-    if (!offer && now >= nextProposalAt && total > 0) {
-      const proposal = proposeRebalance({ state: state0, mandate, now, cfg: cfgFor(total) });
+    // The owner's kill switch: while halted the agent proposes nothing and any open offer is dropped.
+    const haltRec = await getJ(`mx:halt:${addr}`);
+    const halted = Boolean(haltRec && haltRec.halted);
+    if (halted) { offer = null; note = 'Trading is halted. Only you can resume it.'; }
+
+    // The owner's price rules come first: they can fire any time, a rebalance only on its own schedule.
+    let sell = { proposal: null, sellState: prev.sellState ?? {} };
+    if (!offer && total > 0 && !halted) sell = proposeSellRule({ state: state0, mandate, rows, sellState: prev.sellState ?? {}, now });
+    let newOffer = false;
+
+    if (!offer && total > 0 && !halted && (sell.proposal || now >= nextProposalAt)) {
+      const proposal = sell.proposal ?? proposeRebalance({ state: state0, mandate, now, cfg: cfgFor(total) });
       if (proposal) {
         const tokenAddr = proposal.token.toLowerCase();
         const st = stockByAddr[tokenAddr];
@@ -151,8 +164,10 @@ async function runOne(addr, ctx) {
         await setJ(headKey(addr), { seq: receipt.seq, hash: receipt.hash });
         verdict = decision.verdict;
         nextProposalAt = now + NEXT_PROPOSAL_MS;
+        // Bankr's LLM Gateway writes the plain-English reason. It never changes the decision, and if Bankr is off or fails, the normal reason is shown.
+        const why = await explainDecision({ side: proposal.side, symbol, amountUsd: proposal.amountUsd, verdict: decision.verdict, rationale: proposal.rationale, reasons: decision.reasons });
         if (decision.verdict === 'block') {
-          note = `Blocked: ${decision.reasons[0]?.message ?? 'a safety check stopped this trade.'}`;
+          note = why ? why.text : `Blocked: ${decision.reasons[0]?.message ?? 'a safety check stopped this trade.'}`;
         } else {
           offer = {
             id: proposal.id,
@@ -164,18 +179,22 @@ async function runOne(addr, ctx) {
             needsApproval: decision.verdict === 'escalate',
             tradeHash,
             rationale: proposal.rationale,
+            explain: why ? why.text : null,
+            explainedBy: why ? 'bankr' : null,
             receiptSeq: receipt.seq,
             createdAt: now,
             expiresAt: Math.min(now + OFFER_TTL_MS, expiresAt ?? Infinity),
           };
-          note = proposal.rationale;
+          note = why ? why.text : proposal.rationale;
+          newOffer = true;
         }
       }
     } else if (offer) {
-      note = offer.rationale;
+      note = offer.explain || offer.rationale;
     }
 
-    await save({ state: 'ok', mandateHash: mandate.hash, ...snapshot, offer, nextProposalAt, note, signer: signer.publicHex });
+    await save({ state: 'ok', mandateHash: mandate.hash, ...snapshot, offer, nextProposalAt, note, halted, sellState: sell.sellState, signer: signer.publicHex });
+    if (newOffer && offer) await sendAlert(addr, offer);
     return { address: addr, status: 'ok', verdict, offer: Boolean(offer) };
   } finally {
     await redis(['DEL', lockKey]).catch(() => {});
