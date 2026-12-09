@@ -1,4 +1,10 @@
-
 {
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/api/halt", "destination": "/api/account?op=halt" },
+    { "source": "/api/notify", "destination": "/api/account?op=notify" },
+    { "source": "/api/telegram", "destination": "/api/account?op=telegram" },
+    { "source": "/api/profile-delete", "destination": "/api/account?op=delete" },
+    { "source": "/api/agent-debug", "destination": "/api/account?op=debug" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
 }
