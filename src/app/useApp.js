@@ -68,7 +68,7 @@ export function useApp({ stocks, st }) {
   const done = [Boolean(saved.address), Boolean(saved.eligible), Boolean(saved.accountDone), Boolean(saved.fundDone), Boolean(saved.mandate)];
   const firstOpen = done.indexOf(false);
   const stepId = firstOpen === -1 ? 'home' : STEPS[firstOpen][0];
-  const allowed = (id) => id === 'live' || id === 'home' || id === 'receipts' || id === 'settings' || firstOpen === -1 || STEPS.findIndex((s) => s[0] === id) <= firstOpen;
+  const allowed = (id) => id === 'live' || id === 'home' || id === 'receipts' || id === 'settings' || id === 'search' || firstOpen === -1 || STEPS.findIndex((s) => s[0] === id) <= firstOpen;
   const screen = view && allowed(view) ? view : stepId;
 
   const go = useCallback((id) => { setError(''); setView(id); }, []);

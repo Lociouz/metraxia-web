@@ -9,6 +9,7 @@ import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
 import Receipts from './Receipts.jsx';
 import Settings from './Settings.jsx';
+import Search, { useCandles } from './Search.jsx';
 
 const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* ignore */ } };
 const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
@@ -81,6 +82,9 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const [list] = useState(countryList);
   const taRef = useRef(null);
   const sc = app.screen;
+  const [pick, setPick] = useState('AAPL');
+  const [tf, setTf] = useState('1H');
+  const cd = useCandles(sc === 'search' ? pick : null, tf);
   const stepNo = STEPS.findIndex((s) => s[0] === sc) + 1;
   const rejN = compiled ? compiled.rejected.length : 0;
   const miss = missingRules(compiled);
@@ -96,6 +100,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
     mandate: ['Write your mandate', 'Say your rules in plain English. Nothing is active until you confirm.'],
     home: ['Portfolio', 'Real prices and what your agent has decided.'],
     live: ['Live activity', 'Real prices and large trades on Base.'],
+    search: ['Stocks', 'Real candles from the Base pool of each stock on your watchlist.'],
     receipts: ['Receipts', 'Every decision your agent made, signed.'],
     settings: ['Settings', 'Wallet, alerts and your data.'],
   };
@@ -126,7 +131,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
       <div className="body">
         {!stepNo && (
           <div className="seg ap-seg" role="group" aria-label="App sections">
-            {[['home', 'Home'], ['live', 'Live'], ['mandate', 'Mandate']].map(([id, l]) => <button key={id} type="button" aria-pressed={sc === id} onClick={() => app.go(id)}>{l}</button>)}
+            {[['home', 'Home'], ['live', 'Live'], ['search', 'Stocks'], ['mandate', 'Mandate']].map(([id, l]) => <button key={id} type="button" aria-pressed={sc === id} onClick={() => app.go(id)}>{l}</button>)}
           </div>
         )}
 
@@ -250,6 +255,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
 
         {sc === 'receipts' && <Receipts items={d.items} all={rec?.receipts ?? []} onBack={() => app.go('home')} />}
 
+        {sc === 'search' && <Search phone stocks={stocks} pick={pick} setPick={setPick} tf={tf} setTf={setTf} cd={cd} copy={copy} />}
         {sc === 'live' && (
           <>
             <div className="tile" style={{ paddingBottom: 8 }}>

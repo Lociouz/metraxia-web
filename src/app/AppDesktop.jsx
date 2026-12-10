@@ -10,6 +10,7 @@ import { MASCOT } from '../mascot.js';
 import Receipts, { inputsOf, short, statusWord } from './Receipts.jsx';
 import { HaltModal, HaltedMain } from './Halt.jsx';
 import Settings, { YourData } from './Settings.jsx';
+import Search, { factsOf, usd, useCandles } from './Search.jsx';
 
 /* extra icons for the app */
 const X = {
@@ -324,6 +325,10 @@ export default function AppDesktop() {
   const [compiled, setCompiled] = useState(null);
   const taRef = useRef(null);
   const sc = app.screen;
+  const [pick, setPick] = useState('AAPL');
+  const [tf, setTf] = useState('1H');
+  const cd = useCandles(sc === 'search' ? pick : null, tf);
+  const selStock = stocks.find((x) => x.ticker === pick);
   const setup = STEPS.findIndex((s) => s[0] === sc);
 
   const confirm = () => { if (app.viewOnly) { setModal(true); return; } app.confirmMandate(text, compiled.understood); };
@@ -353,6 +358,12 @@ export default function AppDesktop() {
   } else if (sc === 'mandate') {
     cards = [['doc', 'Mandate', app.saved.mandate ? 'Signed' : 'Draft'], ['check', 'Compiler', compiled ? `${compiled.understood.length} rules accepted` : 'Not compiled'], ['x', 'Needs you', compiled ? (rejN ? `${rejN} rule to rewrite` : miss.length ? `${miss.length} rule${miss.length > 1 ? 's' : ''} to add` : 'All rules accepted') : 'Compile your rules']];
     cta = rejN ? { label: 'Edit rule', onClick: () => taRef.current && taRef.current.focus() } : miss.length ? { label: 'Add missing rules', onClick: addAll } : { label: 'Confirm rules', disabled: !compiled || Boolean(app.busy), onClick: confirm };
+  } else if (sc === 'search') {
+    const mt = app.saved.mandate && app.saved.mandate.text;
+    const named = mt ? new RegExp('\\b' + pick + '\\b', 'i').test(mt) : false;
+    const livePrice = selStock && Number.isFinite(selStock.dexPrice) ? selStock.dexPrice : selStock ? selStock.refPrice : undefined;
+    cards = [['pulse', pick, livePrice !== undefined ? usd(livePrice) : 'Loading price'], ['shield', 'Price gap', selStock && Number.isFinite(selStock.gapPct) ? `${selStock.gapPct.toFixed(2)}% from reference` : 'Not available'], ['doc', 'Your mandate', mt ? (named ? `Mentions ${pick}` : `Does not mention ${pick}`) : 'Not written yet']];
+    cta = { label: 'Write a rule', onClick: () => app.go('mandate') };
   } else if (showHalt) {
     cards = [['check', 'Approved', apv ? apv.what : 'Nothing yet'], ['x', 'Cancelled', 'Open trade offers'], ['lock', 'Halted', app.haltedAt ? `By you, ${new Date(app.haltedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'By you']];
     cta = { label: 'Resume trading', onClick: () => setHaltMode('resume') };
@@ -365,8 +376,8 @@ export default function AppDesktop() {
   }
 
   const latest = d.items[0];
-  const market = sc === 'home' || sc === 'live' || sc === 'receipts' || sc === 'settings';
-  const nav = [['home', 'home', 'Home'], ['search', 'search', 'Stocks', true], ['mandate', 'grid', 'Mandate'], ['chat', 'chat', 'Chat', true], ['live', 'pulse', 'Live activity']];
+  const market = sc === 'home' || sc === 'live' || sc === 'receipts' || sc === 'settings' || sc === 'search';
+  const nav = [['home', 'home', 'Home'], ['search', 'search', 'Stocks'], ['mandate', 'grid', 'Mandate'], ['chat', 'chat', 'Chat', true], ['live', 'pulse', 'Live activity']];
 
   return (
     <div className="stage">
@@ -376,7 +387,7 @@ export default function AppDesktop() {
             <Link to="/" className="ax-logo" aria-label="Metraxia home"><img src={MASCOT} alt="Metraxia mascot" draggable="false" style={{ width: '100%', height: '100%', display: 'block', borderRadius: '50%', objectFit: 'cover' }} /></Link>
             <div className="ax-nav">
               {nav.map(([id, ic, label, off]) => (
-                <button key={id} type="button" className={sc === id || (id === 'home' && sc !== 'live' && sc !== 'mandate' && sc !== 'settings') ? 'on' : ''} aria-label={label} title={label} aria-disabled={off ? 'true' : undefined} onClick={() => (off ? null : app.go(id))}><AI n={ic} size={24} /></button>
+                <button key={id} type="button" className={sc === id || (id === 'home' && sc !== 'live' && sc !== 'mandate' && sc !== 'settings' && sc !== 'search') ? 'on' : ''} aria-label={label} title={label} aria-disabled={off ? 'true' : undefined} onClick={() => (off ? null : app.go(id))}><AI n={ic} size={24} /></button>
               ))}
             </div>
             <Link to="/safety" className="ax-shield" aria-label="Safety"><AI n="shield" size={26} /></Link>
@@ -391,6 +402,7 @@ export default function AppDesktop() {
             : sc === 'account' ? <Account app={app} />
             : sc === 'fund' ? <Fund app={app} />
             : sc === 'mandate' ? <Mandate app={app} text={text} setText={setText} compiled={compiled} setCompiled={setCompiled} taRef={taRef} confirm={confirm} />
+            : sc === 'search' ? <Search stocks={stocks} pick={pick} setPick={setPick} tf={tf} setTf={setTf} cd={cd} copy={copy} />
             : sc === 'live' ? <Live sd={sd} />
             : sc === 'settings' ? <Settings app={app} halted={halted} onHalt={() => setHaltMode(halted ? 'resume' : 'halt')} />
             : sc === 'receipts' ? <Receipts items={d.items} all={rec?.receipts ?? []} onBack={() => app.go('home')} compact open={rxOpen} setOpen={setRxOpen} />
@@ -409,6 +421,11 @@ export default function AppDesktop() {
                 </>
               ) : sc === 'settings' ? (
                 <YourData app={app} />
+              ) : sc === 'search' ? (
+                <>
+                  <h3>{pick} on Base</h3>
+                  <ul className="ax-today">{factsOf(selStock, cd).map(([label, value, c], i) => <li key={label} style={c ? { cursor: 'pointer' } : undefined} title={c ? 'Click to copy' : undefined} onClick={c ? () => copy(c) : undefined}><AI n={['pulse', 'grid', 'wallet', 'key'][i]} size={20} />{label}<b>{value}</b></li>)}</ul>
+                </>
               ) : showHalt ? (
                 <>
                   <h3>To resume</h3>
