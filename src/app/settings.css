@@ -31,3 +31,8 @@
 .st-data h3 { margin: 0; }
 .st-phone .st-export { background: var(--coral, #ff9d78); color: #2a0b05; height: 50px; font-size: 16px; }
 .st-phone .st-del, .st-phone .st-fine { color: inherit; }
+.st-link { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 4px 20px 6px 68px; }
+.st-link a { text-decoration: none; }
+.st-link small { flex-basis: 100%; font-size: 13px; color: #ffcfae; opacity: .85; }
+.st-phone .st-link { padding: 2px 8px 4px; }
+.st-phone .st-link small { color: inherit; }
