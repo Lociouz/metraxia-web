@@ -11,6 +11,7 @@ import Receipts, { inputsOf, short, statusWord } from './Receipts.jsx';
 import { HaltModal, HaltedMain } from './Halt.jsx';
 import Settings, { YourData } from './Settings.jsx';
 import Search, { factsOf, usd, useCandles } from './Search.jsx';
+import WcSheet from './WcSheet.jsx';
 
 /* extra icons for the app */
 const X = {
@@ -42,7 +43,6 @@ function WalletModal({ app, onClose }) {
   const [addrOpen, setAddrOpen] = useState(false);
   const [addr, setAddr] = useState('');
   const pick = async (k) => {
-    if (k === 'walletconnect') { app.setError('WalletConnect is not set up yet. Pick another option.'); return; }
     if (await app.connect(k)) onClose();
   };
   return (
@@ -56,7 +56,7 @@ function WalletModal({ app, onClose }) {
         <div className="ax-mrow"><span className="ax-base"><i />Base network</span><a href="https://ethereum.org/en/wallets/" target="_blank" rel="noreferrer">New to wallets? Learn more</a></div>
         <div className="ax-opts">
           {OPTS.map(([k, t, s, ic, rec]) => (
-            <button key={k} type="button" className={'ax-opt' + (rec ? ' rec' : '')} disabled={Boolean(app.busy)} aria-disabled={k === 'walletconnect' ? 'true' : undefined} onClick={() => pick(k)}>
+            <button key={k} type="button" className={'ax-opt' + (rec ? ' rec' : '')} disabled={Boolean(app.busy)} onClick={() => pick(k)}>
               <span className="ax-oico"><AI n={ic} size={24} /></span>
               <span className="ax-otxt"><b>{t}</b><small>{app.busy === k ? 'Waiting for your wallet…' : s}</small></span>
               {rec && <em>Recommended</em>}
@@ -383,6 +383,7 @@ export default function AppDesktop() {
     <div className="stage">
       <div className="frame ax-frame">
         <div className="ax">
+          {app.wcUri && <WcSheet uri={app.wcUri} onCancel={app.cancelWc} />}
           <aside className="ax-rail" aria-label="App">
             <Link to="/" className="ax-logo" aria-label="Metraxia home"><img src={MASCOT} alt="Metraxia mascot" draggable="false" style={{ width: '100%', height: '100%', display: 'block', borderRadius: '50%', objectFit: 'cover' }} /></Link>
             <div className="ax-nav">
