@@ -10,6 +10,7 @@ import { shortAddr } from './wallet.js';
 import Receipts from './Receipts.jsx';
 import Settings from './Settings.jsx';
 import Search, { useCandles } from './Search.jsx';
+import WcSheet from './WcSheet.jsx';
 
 const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* ignore */ } };
 const since = (ts) => { const a = ago(ts); return !a || a === 'Now' ? 'just now' : a + ' ago'; };
@@ -45,9 +46,9 @@ function ReviewSheet({ Ic, app, offer, setModal, onClose }) {
           <button type="button" className="iconbtn ap-x" aria-label="Close" onClick={onClose}><Ic n="close" /></button>
         </div>
         <div className="ap-trade">
-          <b>{offer.side === 'buy' ? 'Buy' : 'Sell'} {offer.symbol}</b>
-          <b>{money(offer.amountUsd)}</b>
-          <small>{q ? `You pay about ${money(q.amountInUsd)} and receive about ${money(q.amountOutUsd)}. ${q.gasUsd ? 'Network fee about ' + money(q.gasUsd) + '. ' : ''}` : ''}{phase === 'done' ? 'Done.' : `Offer expires in ${left}`}</small>
+          <b style={{ display: 'block' }}>{offer.side === 'buy' ? 'Buy' : 'Sell'} {offer.symbol}</b>
+          <b style={{ display: 'block' }}>{money(offer.amountUsd)}</b>
+          <small style={{ display: 'block' }}>{q ? `You pay about ${money(q.amountInUsd)} and receive about ${money(q.amountOutUsd)}. ${q.gasUsd ? 'Network fee about ' + money(q.gasUsd) + '. ' : ''}` : ''}{phase === 'done' ? 'Done.' : `Offer expires in ${left}`}</small>
         </div>
         <p className="ap-note"><Ic n="shield" s={18} /><span>This swap goes from your own wallet, and it fails rather than fill more than 1% worse than quoted. Metraxia never holds your funds. {sw.quote && sw.quote.needsApproval ? 'Your wallet first asks for a one-time approval to spend the exact amount.' : ''}</span></p>
         {offer.explainedBy === 'bankr' && <p className="ap-note" style={{ background: 'none', padding: 0 }}>Reason written with Bankr.</p>}
@@ -107,7 +108,6 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const [title, lede] = TITLES[sc] ?? TITLES.home;
 
   const pickWallet = async (k) => {
-    if (k === 'walletconnect') { app.setError('WalletConnect is not set up yet. Pick another option.'); return; }
     if (await app.connect(k)) setModal(false);
   };
   const OPTS = [
@@ -119,10 +119,11 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const Err = () => (app.error ? <p className="ap-err" role="alert">{app.error}</p> : null);
   const Addr = ({ v }) => (<div className="ap-addr"><code>{v}</code><button type="button" onClick={() => copy(v)}>Copy</button></div>);
 
-  const rows = tab === 'Movers' ? [...stocks].sort((x, y) => Math.abs(y.change24h ?? 0) - Math.abs(x.change24h ?? 0)).slice(0, 3) : tab === 'Held' ? [] : stocks;
+  const rows = tab === 'Movers' ? [...stocks].sort((x, y) => Math.abs(y.change24h ?? 0) - Math.abs(x.change24h ?? 0)).slice(0, 3) : tab === 'Held' ? stocks.filter((s) => (h?.rows ?? []).some((r) => r.ticker === s.ticker && r.value > 0)) : stocks;
 
   return (
     <section className={'screen' + (kit.wide ? ' on' : '')} aria-label="App">
+      {app.wcUri && <WcSheet uri={app.wcUri} onCancel={app.cancelWc} />}
       <Hero k="overview">
         <span className="chip">{stepNo ? <><Ic n="shield" s={16} />Step {stepNo} of {STEPS.length}</> : <><span className="dot" />{app.saved.address ? shortAddr(app.saved.address) : 'Not connected'}</>}</span>
         <h1 className="h1 lg">{title}</h1>
@@ -228,7 +229,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               <div className="tile" style={{ marginTop: 12 }}>
                 <h3 style={{ fontSize: 19 }}>Positions</h3>
                 <ul className="ap-pos">{h.rows.map((r) => (
-                  <li key={r.ticker}><span className="gl sm"><Mark ticker={r.ticker} size={20} /></span><div><b>{r.ticker}</b><small>{r.share.toFixed(1)}% of portfolio</small></div><b>{money(r.value)}</b></li>
+                  <li key={r.ticker} style={{ display: 'flex', alignItems: 'center', gap: 12 }}><span className="gl sm"><Mark ticker={r.ticker} size={20} /></span><div style={{ flex: 1, minWidth: 0 }}><b style={{ display: 'block' }}>{r.ticker}</b><small style={{ display: 'block' }}>{r.share.toFixed(1)}% of portfolio</small></div><b>{money(r.value)}</b></li>
                 ))}</ul>
               </div>
             ) : (
@@ -265,7 +266,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               </div>
               <ul className="wl">
                 {!sd ? <li className="empty"><span className="gl sm"><Ic n="clock" /></span><div><b>Loading live prices…</b></div></li>
-                  : tab === 'Held' ? <li className="empty"><span className="gl sm"><Ic n="lock" /></span><div><b>No positions yet</b></div></li>
+                  : tab === 'Held' && !rows.length ? <li className="empty"><span className="gl sm"><Ic n="lock" /></span><div><b>No positions yet</b></div></li>
                   : rows.map((s) => {
                     const down = s.change24h < 0;
                     return (
@@ -309,7 +310,7 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
             <div className="row" style={{ justifyContent: 'space-between' }}><div><h2>Connect wallet</h2><p className="sub">Choose how you want to sign in</p></div><button type="button" className="iconbtn ap-x" aria-label="Close" onClick={() => setModal(false)}><Ic n="close" /></button></div>
             <div className="ap-opts">
               {OPTS.map(([k, t, s, ic, rec2]) => (
-                <button key={k} type="button" className={'ap-opt' + (rec2 ? ' rec' : '')} disabled={Boolean(app.busy)} aria-disabled={k === 'walletconnect' ? 'true' : undefined} onClick={() => pickWallet(k)}>
+                <button key={k} type="button" className={'ap-opt' + (rec2 ? ' rec' : '')} disabled={Boolean(app.busy)} onClick={() => pickWallet(k)}>
                   <span className="gl sm"><Ic n={ic} /></span><span className="t"><b>{t}</b><small>{app.busy === k ? 'Waiting for your wallet…' : s}</small></span>{rec2 && <em>Recommended</em>}
                 </button>
               ))}
