@@ -1,0 +1,13 @@
+.wc-back { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 20px; background: rgba(12, 2, 8, 0.78); font-family: inherit; }
+.wc-card { width: min(380px, 100%); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 22px 20px; border-radius: 26px; border: 1px solid rgba(255, 199, 161, 0.25); background: linear-gradient(180deg, #3a0a1d, #230612); color: #fbe9e1; text-align: center; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); }
+.wc-card h3 { margin: 0; font-size: 22px; font-weight: 700; }
+.wc-card p { margin: 0; font-size: 14.5px; line-height: 1.45; color: rgba(251, 233, 225, 0.82); }
+.wc-card small { font-size: 13px; color: #ffcfae; }
+.wc-qr { width: 260px; height: 260px; border-radius: 18px; background: #ffffff; object-fit: contain; }
+.wc-qr.wait { display: grid; place-items: center; color: #2a0715; font-size: 14px; }
+.wc-btn { display: block; width: 100%; box-sizing: border-box; padding: 14px 16px; border-radius: 999px; background: #ffc7a1; color: #3a0a1d; font-weight: 700; font-size: 16px; text-decoration: none; }
+.wc-btn.ghost { background: transparent; color: #ffc7a1; border: 1px solid rgba(255, 199, 161, 0.45); }
+.wc-link, .wc-cancel { border: 0; background: none; font: inherit; cursor: pointer; }
+.wc-link { color: #ffc7a1; font-weight: 600; font-size: 15px; padding: 6px 10px; }
+.wc-cancel { width: 100%; padding: 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: #fbe9e1; font-weight: 600; font-size: 15px; }
+.wc-btn:focus-visible, .wc-link:focus-visible, .wc-cancel:focus-visible { outline: 2px solid #ffc7a1; outline-offset: 2px; }
