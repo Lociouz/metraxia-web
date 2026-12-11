@@ -1,5 +1,3 @@
-// Wallet connection for the Metraxia app.
-// Connecting only reads your PUBLIC address. Metraxia never asks for a seed phrase or private key.
 const BASE_CHAIN_ID = '0x2105';
 const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 /** Your Base Builder Code. Every swap carries it, so the onchain usage counts for Metraxia. */
@@ -52,7 +50,70 @@ async function switchToBase(provider) {
   }
 }
 
-/** kind: 'passkey' | 'coinbase' | 'browser'. Returns { provider, address, kind }. */
+const wcListeners = new Set();
+const emitUri = (uri) => wcListeners.forEach((f) => { try { f(uri); } catch (e) { /* a listener failed, the others still run */ } });
+let wcPromise = null;
+let wcStop = null;
+
+/** Lets the app show a QR code or an Open wallet button while a WalletConnect request waits for the wallet. */
+export function watchWalletConnectUri(fn) {
+  wcListeners.add(fn);
+  return () => { wcListeners.delete(fn); };
+}
+
+/** Stops waiting for the wallet, for example when the person closes the QR window. */
+export function cancelWalletConnect() {
+  if (wcStop) wcStop();
+}
+
+async function wcProvider() {
+  if (!wcPromise) {
+    wcPromise = (async () => {
+      const projectId = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID;
+      if (!projectId) throw new Error('WalletConnect is not switched on for this site yet.');
+      const { EthereumProvider } = await import('@walletconnect/ethereum-provider');
+      return EthereumProvider.init({
+        projectId,
+        chains: [8453],
+        showQrModal: false,
+        rpcMap: { 8453: 'https://mainnet.base.org' },
+        metadata: { name: 'Metraxia', description: 'Policy-controlled AI stock agent on Base', url: window.location.origin, icons: [window.location.origin + '/favicon.ico'] },
+      });
+    })().catch((e) => { wcPromise = null; throw e; });
+  }
+  return wcPromise;
+}
+
+async function connectWalletConnect() {
+  const provider = await wcProvider();
+  if (!provider.session) {
+    const onUri = (uri) => emitUri(uri);
+    const stopped = new Promise((_, reject) => { wcStop = () => reject(new Error('Connection cancelled.')); });
+    provider.on('display_uri', onUri);
+    try {
+      await Promise.race([provider.connect(), stopped]);
+    } finally {
+      provider.removeListener('display_uri', onUri);
+      wcStop = null;
+      emitUri(null);
+    }
+  }
+  return provider;
+}
+
+/** Closes the WalletConnect session when the person disconnects. */
+export async function walletDisconnect() {
+  if (!wcPromise) return;
+  try {
+    const p = await wcPromise;
+    if (p.session) await p.disconnect();
+  } catch (e) { /* the session was already closed */ }
+}
+
+/**
+ * Connecting only reads your PUBLIC address. Metraxia never asks for a seed phrase or private key.
+ * kind: 'passkey' | 'coinbase' | 'browser' | 'walletconnect'. Returns { provider, address, kind }.
+ */
 export async function connect(kind) {
   let provider;
   if (kind === 'passkey') {
@@ -67,12 +128,14 @@ export async function connect(kind) {
   } else if (kind === 'browser') {
     provider = await pickInjected();
     if (!provider) throw new Error("No wallet found in this browser. On a phone, open this page inside your wallet app's browser (MetaMask, Trust, Rabby), or choose Passkey or Coinbase Wallet.");
+  } else if (kind === 'walletconnect') {
+    provider = await connectWalletConnect();
   } else {
     throw new Error('This option is not available yet.');
   }
-  const accounts = await provider.request({ method: 'eth_requestAccounts' });
+  const accounts = kind === 'walletconnect' ? provider.accounts : await provider.request({ method: 'eth_requestAccounts' });
   if (!accounts || !accounts[0]) throw new Error('No account was shared.');
-  if (kind !== 'passkey') await switchToBase(provider);
+  if (kind !== 'passkey' && kind !== 'walletconnect') await switchToBase(provider);
   return { provider, address: accounts[0], kind };
 }
 
@@ -146,7 +209,7 @@ export async function sendCalls(session, calls) {
     if (!id) throw new Error('The wallet did not accept the swap request.');
     return callsResult(provider, id);
   }
-  await switchToBase(provider);
+  if (kind !== 'walletconnect') await switchToBase(provider);
   let last;
   for (const c of calls) {
     last = await provider.request({ method: 'eth_sendTransaction', params: [{ from: address, to: c.to, value: c.value || '0x0', data: c.data + suffix.slice(2) }] });
