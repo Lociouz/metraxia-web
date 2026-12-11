@@ -1,7 +1,3 @@
-// The Metraxia agent, running on the server. One pass looks at every wallet that has a signed
-// mandate, reads that wallet's real balances on Base, proposes at most one small trade, runs the
-// 14 checks, and saves a signed decision. It never holds anyone's money or keys: the user taps
-// Approve and the swap goes from their own wallet.
 import { createPublicClient, http } from 'viem';
 import { base } from 'viem/chains';
 import { redis } from '../store.js';
@@ -18,6 +14,13 @@ import { signerFromEnv } from './keys.js';
 import { explainDecision } from '../bankr.js';
 import { proposeSellRule } from './sellrules.js';
 import { sendAlert } from '../notify.js';
+
+/**
+ * The Metraxia agent, running on the server. One pass looks at every wallet that has a signed
+ * mandate, reads that wallet's real balances on Base, proposes at most one small trade, runs the
+ * 14 checks, and saves a signed decision. It never holds anyone's money or keys: the user taps
+ * Approve and the swap goes from their own wallet.
+ */
 
 const OFFER_TTL_MS = 15 * 60 * 1000;
 const NEXT_PROPOSAL_MS = 30 * 60 * 1000;
@@ -76,9 +79,10 @@ function buildMandate(rec, registry) {
   return createMandate({ ...mi, owner: String(rec.address).toLowerCase(), jurisdictionAttested: true }, Math.floor((rec.receivedAt ?? 0) / 1000) || 1);
 }
 
-const cfgFor = (total) => ({
-  maxTradeUsd: 25,
-  minTradeUsd: Math.max(0.5, Math.min(10, Math.round(total * 5) / 100)),
+// The smallest trade scales with the wallet inside the rebalancer, so only the largest single trade is set here.
+const cfgFor = () => ({
+  maxTradeUsd: 100,
+  minTradeUsd: 10,
   cashTargetPct: 40,
   bandPct: 2,
 });

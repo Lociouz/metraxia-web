@@ -3,13 +3,15 @@ import { totalValue, positionValue } from './checks.js';
 /**
  * A simple, deterministic portfolio agent: it nudges the portfolio toward equal weights across
  * the approved stocks, in small trades. It only PROPOSES. The policy engine decides.
- * Small default sizes keep real-money rehearsals safe. An LLM agent can replace this later
- * without touching the engine.
+ * Trade sizes scale with the wallet: the smallest trade is a small share of the portfolio, so a
+ * wallet of a few dollars still gets proposals. An LLM agent can replace this later without
+ * touching the engine.
  */
 export function proposeRebalance({ state, mandate, now = state.now, cfg = {} }) {
-  const { maxTradeUsd = 25, minTradeUsd = 10, cashTargetPct = 40, bandPct = 2 } = cfg;
+  const { maxTradeUsd = 100, minTradeUsd = 10, cashTargetPct = 40, bandPct = 2 } = cfg;
   const total = totalValue(state);
   if (!(total > 0)) return null;
+  const minTrade = Math.min(minTradeUsd, Math.max(0.25, total * 0.02));
   const n = mandate.allowlist.length;
   const targetPct = Math.min(mandate.maxPositionPct - 2, (100 - cashTargetPct) / n);
 
@@ -26,7 +28,7 @@ export function proposeRebalance({ state, mandate, now = state.now, cfg = {} }) 
   const side = best.diff > 0 ? 'buy' : 'sell';
   if (side === 'sell' && positionValue(state, best.a.address) <= 0) return null;
   const amount = Math.min(maxTradeUsd, (Math.abs(best.diff) / 100) * total);
-  if (amount < minTradeUsd) return null;
+  if (amount < minTrade) return null;
   const amountUsd = Math.round(amount * 100) / 100;
 
   return {
