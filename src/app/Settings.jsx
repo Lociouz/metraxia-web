@@ -33,6 +33,7 @@ export default function Settings({ app, halted, onHalt, phone = false }) {
   const [linked, setLinked] = useState(null);
   const [available, setAvailable] = useState(true);
   const [note, setNote] = useState('');
+  const [tgLink, setTgLink] = useState('');
   const timer = useRef(null);
 
   const refresh = () => (addr ? fetch('/api/notify?address=' + addr).then((r) => r.json()).then((j) => { setLinked(Boolean(j.linked)); setAvailable(j.available !== false); return Boolean(j.linked); }).catch(() => null) : null);
@@ -47,15 +48,21 @@ export default function Settings({ app, halted, onHalt, phone = false }) {
     }
     const j = await app.ownerRequest('/api/notify', 'alerts-on');
     if (!j || !j.link) return;
-    setNote('Telegram is opening. Tap Start there, then come back.');
-    window.open(j.link, '_blank', 'noopener');
+    setTgLink(j.link);
+    setNote('Tap Open Telegram below, then tap Start there.');
+    try { window.open(j.link, '_blank', 'noopener'); } catch { /* some wallet browsers block this, the button below still works */ }
     let tries = 0;
     clearInterval(timer.current);
     timer.current = setInterval(async () => {
       tries += 1;
       const on = await refresh();
-      if (on || tries > 40) { clearInterval(timer.current); if (on) setNote('Alerts are on.'); else setNote('Still waiting. Open the Telegram link again and tap Start.'); }
+      if (on || tries > 40) { clearInterval(timer.current); if (on) { setNote('Alerts are on.'); setTgLink(''); } else setNote('Still waiting. Open the Telegram link again and tap Start.'); }
     }, 3000);
+  };
+
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(tgLink); setNote('Link copied. Paste it into any Telegram chat, tap it, then tap Start.'); }
+    catch { setNote('Press and hold the Open Telegram button to copy its link.'); }
   };
 
   return (
@@ -78,6 +85,13 @@ export default function Settings({ app, halted, onHalt, phone = false }) {
         <Row icon="bell" title="Alerts" sub={available ? (note || 'Get a Telegram message when a trade needs you') : 'Not set up on the server yet'}>
           <button type="button" role="switch" aria-checked={Boolean(linked)} aria-label="Telegram alerts" className={'st-switch' + (linked ? ' on' : '')} disabled={!available || linked === null || app.busy === 'alerts-on' || app.busy === 'alerts-off'} onClick={toggle}><i /></button>
         </Row>
+        {tgLink && !linked && (
+          <div className="st-link">
+            <a className="st-chip" href={tgLink} target="_blank" rel="noopener noreferrer">Open Telegram</a>
+            <button type="button" className="st-pill" onClick={copyLink}>Copy link</button>
+            <small>This link works for 15 minutes. Tap Start in Telegram.</small>
+          </div>
+        )}
         <Row icon="globe" title="Eligibility" sub={app.saved.eligible ? `Confirmed${app.saved.region ? ' for ' + app.saved.region : ''}` : 'Not confirmed yet'}>
           <span className="st-chip">{app.saved.eligible ? 'Confirmed' : 'Pending'}</span>
         </Row>
