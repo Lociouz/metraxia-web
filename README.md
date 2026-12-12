@@ -396,7 +396,7 @@ Links
 - Network: Base
 - Builder Code: "bc_9fh2y7w1"
 - Track: Agentic Stock Finance
-- Competition: Base Stocks Maxxing
+
 
 ---
 
