@@ -13,8 +13,9 @@ export default async function handler(req, res) {
   if (!ADDR.test(address)) return res.status(400).json({ error: 'bad address' });
   try {
     const rawAgent = await redis(['GET', `mx:agent:${address}`]);
-    const rawReceipts = await redis(['LRANGE', `mx:rcpt:${address}`, '-30', '-1']);
-    const receipts = (rawReceipts ?? []).map((r) => { try { return JSON.parse(r); } catch { return null; } }).filter(Boolean);
+    const rawReceipts = await redis(['LRANGE', `mx:rcpt:${address}`, '-200', '-1']);
+    const all = (rawReceipts ?? []).map((r) => { try { return JSON.parse(r); } catch { return null; } }).filter(Boolean);
+    const receipts = all.filter((r, i) => i >= all.length - 30 || r.kind === 'execution');
     const rawHalt = await redis(['GET', `mx:halt:${address}`]);
     let signer = null;
     try { signer = signerFromEnv().publicHex; } catch { /* not set yet */ }

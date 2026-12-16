@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import './phoneapp.css';
 import { Mark } from '../ui.jsx';
 import { ago, compactUsd, describe, money, pct } from '../data.js';
-import { DEFAULT_MANDATE_TEXT } from './compile.js';
+import { DEFAULT_MANDATE_TEXT, STARTERS } from './compile.js';
+import CheckTrade from './CheckTrade.jsx';
+import Hindsight from './Hindsight.jsx';
 import { CHIPS, STEPS, agentText, countryList, missingRules } from './useApp.js';
 import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
@@ -185,6 +187,8 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
           <>
             <div className="tile ap-form">
               <label className="ap-lab" htmlFor="ap-ta">Your rules, in plain English</label>
+              <div className="seg" role="group" aria-label="Starter rules">{STARTERS.map(([name, rules]) => <button key={name} type="button" aria-pressed={text === rules} onClick={() => { setText(rules); setCompiled(null); }}>{name}</button>)}</div>
+              <small>Examples you can edit. Not investment advice.</small>
               <textarea id="ap-ta" ref={taRef} className="ap-ta" value={text} onChange={(e) => { setText(e.target.value); setCompiled(null); }} spellCheck={false} />
               <button type="button" className="btn main" disabled={!app.ready || !text.trim()} onClick={() => setCompiled(app.compile(text))}>{app.ready ? 'Compile' : 'Loading tokens…'}</button>
             </div>
@@ -208,8 +212,11 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
               <button type="button" className="btn main" disabled={!compiled || rejN > 0 || miss.length > 0 || Boolean(app.busy)} onClick={() => (app.viewOnly ? setModal(true) : app.confirmMandate(text, compiled.understood))}>{app.busy === 'sign' ? 'Waiting for wallet…' : signed ? 'Sign again' : 'Confirm rules'}</button>
               <Err />
             </div>
+            {app.saved.mandate && <div className="tile ap-form"><CheckTrade address={app.saved.address} stocks={stocks} /></div>}
           </>
         )}
+
+        {sc === 'mandate' && <div className="tile ap-form" style={{ marginTop: 12 }}><Hindsight compiled={compiled} stocks={stocks} text={text} /></div>}
 
         {sc === 'home' && (
           <>

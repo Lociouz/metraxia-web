@@ -193,6 +193,58 @@ async function debug(req, res) {
   }
 }
 
+async function observe(req, res) {
+  res.setHeader('cache-control', 'no-store');
+  if (req.method !== 'POST') return fail(res, 405, 'method not allowed');
+  const { address, side, ticker, amountUsd } = req.body ?? {};
+  const amount = Number(amountUsd);
+  if (!ADDR.test(String(address)) || (side !== 'buy' && side !== 'sell') || !/^[A-Za-z.]{1,6}$/.test(String(ticker)) || !(amount > 0 && amount <= 1000000)) return fail(res, 400, 'Pick a stock and an amount above 0.');
+  try {
+    const { redis, storeConfigured } = await import('./_lib/store.js');
+    if (!storeConfigured()) return fail(res, 503, 'storage not configured');
+    const free = await redis(['SET', `mx:obs:${String(address).toLowerCase()}`, '1', 'NX', 'EX', '5']);
+    if (free !== 'OK') return fail(res, 429, 'Wait a few seconds, then check again.');
+    const { observeTrade } = await import('./_lib/agent/run.js');
+    return res.status(200).json({ ok: true, ...(await observeTrade({ address, side, ticker, amountUsd: amount })) });
+  } catch (e) {
+    return fail(res, 502, String(e.message || e));
+  }
+}
+
+async function replay(req, res) {
+  res.setHeader('cache-control', 'no-store');
+  if (req.method !== 'POST') return fail(res, 405, 'method not allowed');
+  const { text, candles, multipliers } = req.body ?? {};
+  const tickers = candles && typeof candles === 'object' ? Object.keys(candles) : [];
+  if (typeof text !== 'string' || text.length > 4000 || !tickers.length || tickers.length > 8) return fail(res, 400, 'Compile your rules first.');
+  const clean = {};
+  for (const t of tickers) {
+    if (!/^[A-Z.]{1,6}$/.test(t) || !Array.isArray(candles[t]) || candles[t].length > 400) return fail(res, 400, 'Bad price data.');
+    clean[t] = candles[t].map((k) => ({ t: Number(k.t), c: Number(k.c) })).filter((k) => Number.isFinite(k.t) && k.c > 0);
+  }
+  try {
+    const { replayMandate } = await import('./_lib/replay.js');
+    return res.status(200).json({ ok: true, ...replayMandate({ text, candles: clean, multipliers: multipliers ?? {} }) });
+  } catch (e) {
+    return fail(res, 400, String(e.message || e));
+  }
+}
+
+async function verifyReceipt(req, res) {
+  res.setHeader('cache-control', 'no-store');
+  if (req.method !== 'POST') return fail(res, 405, 'method not allowed');
+  const { receipt } = req.body ?? {};
+  if (!receipt || typeof receipt !== 'object' || typeof receipt.hash !== 'string' || typeof receipt.sig !== 'string') return fail(res, 400, 'This receipt has no signature to check.');
+  try {
+    const { hashOf } = await import('./_lib/agent/canonical.js');
+    const { verifyHex, signerFromEnv } = await import('./_lib/agent/keys.js');
+    const { hash, sig, ...body } = receipt;
+    return res.status(200).json({ ok: true, hashMatches: hashOf(body) === hash, signatureValid: verifyHex(signerFromEnv().publicKey, hash, sig) });
+  } catch (e) {
+    return fail(res, 502, 'Could not check it: ' + String(e.message || e));
+  }
+}
+
 export default async function handler(req, res) {
   const op = String(req.query?.op ?? '');
   if (op === 'halt') return halt(req, res);
@@ -200,5 +252,8 @@ export default async function handler(req, res) {
   if (op === 'telegram') return telegramHook(req, res);
   if (op === 'delete') return profileDelete(req, res);
   if (op === 'debug') return debug(req, res);
+  if (op === 'observe') return observe(req, res);
+  if (op === 'verify') return verifyReceipt(req, res);
+  if (op === 'replay') return replay(req, res);
   return fail(res, 404, 'not found');
 }

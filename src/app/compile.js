@@ -1,20 +1,13 @@
-/**
- * MANDATE COMPILER (deterministic version).
- * Turns the owner's plain-English rules into structured settings, shows what it understood,
- * and REJECTS anything it cannot express as a deterministic rule. It never guesses.
- *
- * Safety design: every rule must match one of a few fixed sentence forms from start to end.
- * Anything else is rejected, so a sentence cannot be half-read. That also means negations and
- * exceptions ("don't ask me...", "...unless...") can never be turned into the opposite rule.
- * Two different values for the same rule are rejected. After reading, the compiler writes the
- * rules back out as plain English from the structured result and reads that text again. If the
- * second reading does not give exactly the same rules, the whole mandate is rejected.
- */
-
 export const DEFAULT_MANDATE_TEXT =
   'Hold AAPL, NVDA and TSLA. No single stock above 20%. Never sell AAPL below $150. ' +
   'Rebalance weekly. Ask me before any trade above $500. ' +
   'Do not trade a stock while its reference price is stale or a corporate action is in progress.';
+
+export const STARTERS = [
+  ['Cautious', 'Hold AAPL, MSFT and GOOGL. No single stock above 15%. Rebalance monthly. Ask me before any trade above $50.'],
+  ['Three stocks', 'Hold AAPL, NVDA and TSLA. No single stock above 20%. Rebalance weekly. Ask me before any trade above $500.'],
+  ['Six stocks', 'Hold AAPL, NVDA, TSLA, MSFT, GOOGL and AMZN. No single stock above 10%. Rebalance weekly. Ask me before any trade above $100.'],
+];
 
 // Must match DEFAULTS.hardTradeLimitUsd in the agent's mandate.js: nothing above it is ever allowed.
 const HARD_LIMIT_USD = 5000;

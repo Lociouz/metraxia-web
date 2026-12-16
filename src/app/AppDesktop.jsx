@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import './app.css';
 import { Icon, Link, Mark, Spark } from '../ui.jsx';
 import { ago, compactUsd, describe, money, pct, useMyAgent, useStocks, useTape } from '../data.js';
-import { DEFAULT_MANDATE_TEXT } from './compile.js';
+import { DEFAULT_MANDATE_TEXT, STARTERS } from './compile.js';
+import CheckTrade from './CheckTrade.jsx';
+import Hindsight from './Hindsight.jsx';
 import { CHIPS, STEPS, agentText, countryList, missingRules, useApp } from './useApp.js';
 import { holdings, useCountdown } from './book.js';
 import { shortAddr } from './wallet.js';
@@ -74,7 +76,7 @@ function WalletModal({ app, onClose }) {
         )}
         {app.error && <p className="ax-err" role="alert">{app.error}</p>}
         <div className="ax-note"><AI n="shieldCheck" size={22} /><p><b>Connecting is read-only.</b> Metraxia cannot move your funds without your signature and the limits you set.</p></div>
-        <p className="ax-terms">By connecting you agree to the <Link to="/safety">Terms</Link> and <Link to="/safety">Privacy policy</Link></p>
+        <p className="ax-terms">By connecting you agree to the <Link to="/legal">Terms</Link> and <Link to="/legal">Privacy policy</Link></p>
       </div>
     </div>
   );
@@ -161,7 +163,7 @@ function Fund({ app }) {
   );
 }
 
-function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) {
+function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm, onPast }) {
   const rej = compiled ? compiled.rejected.length : 0;
   const miss = missingRules(compiled);
   const add = (sentence) => { const t = (text.trim() + ' ' + sentence).trim(); setText(t); setCompiled(app.compile(t)); };
@@ -171,6 +173,10 @@ function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) 
       <Head title="Write your mandate" step={5} />
       <div className="ax-paper ax-ta">
         <span className="ax-lab">Your rules, in plain English</span>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="group" aria-label="Starter rules, examples only">
+          {STARTERS.map(([name, rules]) => <button key={name} type="button" title="An example you can edit. Not investment advice." style={{ border: '1.5px solid currentColor', borderRadius: 20, background: 'transparent', color: 'inherit', padding: '3px 12px', cursor: 'pointer' }} onClick={() => { setText(rules); setCompiled(null); }}>{name}</button>)}
+          <button type="button" style={{ border: '1.5px solid currentColor', borderRadius: 20, background: 'transparent', color: 'inherit', padding: '3px 12px', cursor: 'pointer', fontWeight: 700 }} onClick={onPast}>Hindsight</button>
+        </div>
         <textarea ref={taRef} value={text} onChange={(e) => { setText(e.target.value); setCompiled(null); }} spellCheck={false} />
         <button type="button" className="ax-compile" disabled={!app.ready || !text.trim()} onClick={() => setCompiled(app.compile(text))}><AI n="sparkle" size={17} />{app.ready ? 'Compile' : 'Loading tokens…'}</button>
       </div>
@@ -200,7 +206,7 @@ function Mandate({ app, text, setText, compiled, setCompiled, taRef, confirm }) 
   );
 }
 
-function Home({ app, d, st, h, onHalt }) {
+function Home({ app, d, st, h, onHalt, onCheck }) {
   const paper = Boolean(h && st && !st.empty && st.paperMode);
   const value = h ? h.total : d.portfolioTotalUsd;
   return (
@@ -224,7 +230,7 @@ function Home({ app, d, st, h, onHalt }) {
         <div className="ax-empty"><AI n="lock" size={26} /><div><b>Positions</b><p>Your holdings appear here once your agent holds something. Nothing is estimated.</p></div></div>
       )}
       <div className="ax-stats"><div><b>{d.total}</b><span>Trades checked</span></div><div><b>{d.blocked}</b><span>Blocked</span></div><div><b>{d.waiting}</b><span>Waiting for you</span></div></div>
-      {app.saved.mandate && <p className="ax-foot">Mandate signed {since(Date.parse(app.saved.mandate.at))}<button type="button" className="hl-link" onClick={onHalt}>Kill switch</button></p>}
+      {app.saved.mandate && <p className="ax-foot">Mandate signed {since(Date.parse(app.saved.mandate.at))}<button type="button" className="hl-link" onClick={onHalt}>Kill switch</button><button type="button" className="hl-link" onClick={onCheck}>Check a trade</button></p>}
     </>
   );
 }
@@ -320,6 +326,8 @@ export default function AppDesktop() {
   const [modal, setModal] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [rxOpen, setRxOpen] = useState(null);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [pastOpen, setPastOpen] = useState(false);
   const [haltMode, setHaltMode] = useState(null);
   const [text, setText] = useState(app.saved.mandate?.text ?? DEFAULT_MANDATE_TEXT);
   const [compiled, setCompiled] = useState(null);
@@ -402,13 +410,13 @@ export default function AppDesktop() {
             : sc === 'eligibility' ? <Eligibility app={app} />
             : sc === 'account' ? <Account app={app} />
             : sc === 'fund' ? <Fund app={app} />
-            : sc === 'mandate' ? <Mandate app={app} text={text} setText={setText} compiled={compiled} setCompiled={setCompiled} taRef={taRef} confirm={confirm} />
+            : sc === 'mandate' ? <Mandate app={app} text={text} setText={setText} compiled={compiled} setCompiled={setCompiled} taRef={taRef} confirm={confirm} onPast={() => setPastOpen(true)} />
             : sc === 'search' ? <Search stocks={stocks} pick={pick} setPick={setPick} tf={tf} setTf={setTf} cd={cd} copy={copy} />
             : sc === 'live' ? <Live sd={sd} />
             : sc === 'settings' ? <Settings app={app} halted={halted} onHalt={() => setHaltMode(halted ? 'resume' : 'halt')} />
             : sc === 'receipts' ? <Receipts items={d.items} all={rec?.receipts ?? []} onBack={() => app.go('home')} compact open={rxOpen} setOpen={setRxOpen} />
             : showHalt ? <HaltedMain at={app.haltedAt} value={h ? h.total : d.portfolioTotalUsd} busy={app.busy === 'halt'} onResume={() => setHaltMode('resume')} />
-            : <Home app={app} d={d} st={st} h={h} onHalt={() => setHaltMode('halt')} />
+            : <Home app={app} d={d} st={st} h={h} onHalt={() => setHaltMode('halt')} onCheck={() => setCheckOpen(true)} />
           }</section>
 
           <section className="ax-bottom">
@@ -478,13 +486,29 @@ export default function AppDesktop() {
           </aside>
         </div>
         {modal && <WalletModal app={app} onClose={() => setModal(false)} />}
+        {checkOpen && (
+          <div className="ax-modal" role="dialog" aria-modal="true" aria-label="Check a trade" onClick={() => setCheckOpen(false)}>
+            <div className="ax-mcard" onClick={(e) => e.stopPropagation()}>
+              <CheckTrade address={app.saved.address} stocks={stocks} />
+              <button type="button" className="ax-paste" onClick={() => setCheckOpen(false)}>Close</button>
+            </div>
+          </div>
+        )}
+        {pastOpen && (
+          <div className="ax-modal" role="dialog" aria-modal="true" aria-label="Hindsight" onClick={() => setPastOpen(false)}>
+            <div className="ax-mcard" style={{ maxHeight: '85%', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+              <Hindsight compiled={compiled} stocks={stocks} text={text} />
+              <button type="button" className="ax-paste" onClick={() => setPastOpen(false)}>Close</button>
+            </div>
+          </div>
+        )}
         {haltMode && <HaltModal app={app} mode={haltMode} onClose={() => setHaltMode(null)} onNeedWallet={() => { setHaltMode(null); setModal(true); }} />}
         {reviewOpen && offer && <ReviewModal app={app} offer={offer} stocks={stocks} setModal={setModal} onClose={() => setReviewOpen(false)} />}
       </div>
       <footer className="foot">
-        <Link to="/safety" className="foot-pill"><Icon name="shield" size={18} /> Privacy policy</Link>
-        <Link to="/safety" className="foot-pill">Terms</Link>
-        <Link to="/safety" className="foot-pill"><Icon name="power" size={18} /> Kill switch</Link>
+        <Link to="/legal" className="foot-pill"><Icon name="shield" size={18} /> Privacy policy</Link>
+        <Link to="/legal" className="foot-pill">Terms</Link>
+        <button type="button" className="foot-pill" style={{ font: 'inherit', cursor: 'pointer' }} onClick={() => { if (!app.saved.address) setModal(true); else if (app.saved.mandate) setHaltMode(halted ? 'resume' : 'halt'); else app.go('mandate'); }}><Icon name="power" size={18} /> Kill switch</button>
         <span className="foot-note">Not investment advice</span>
       </footer>
     </div>

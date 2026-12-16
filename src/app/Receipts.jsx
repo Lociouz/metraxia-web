@@ -30,7 +30,18 @@ function readCheck(c, i) {
   }
   return { key: String(id ?? i) + i, name: pretty(id), res, msg: c.message ?? c.reason ?? c.detail ?? c.note ?? '' };
 }
-export const readChecks = (r) => (Array.isArray(r.checks) ? r.checks.map(readCheck) : []);
+export const readChecks = (r) => {
+  if (!Array.isArray(r.checks)) return [];
+  const why = {};
+  for (const x of r.coverage?.notApplicable ?? []) why[x.id] = 'Did not apply: ' + x.why;
+  for (const x of r.coverage?.notRun ?? []) why[x.id] = 'Did not run: ' + x.why;
+  return r.checks.map((c, i) => { const out = readCheck(c, i); return why[c?.id] ? { ...out, msg: why[c.id] } : out; });
+};
+const coverageLine = (r) => {
+  const c = r.coverage;
+  if (!c) return '';
+  return `${c.ran.length} protections ran, ${c.notApplicable.length} did not apply, ${c.notRun.length} could not run`;
+};
 
 export const statusWord = (it) => (it.status === 'Swapped' ? 'Executed' : it.waiting ? 'Needs you' : it.status === 'Escalated' ? 'Asked you' : it.status);
 const KIND = { decision: 'Decision', release: 'Release', release_blocked: 'Blocked release', execution: 'Swap' };
@@ -71,6 +82,22 @@ const summaryOf = (checks) => {
   return `${checks.length} checks, ${pass} passed${fail ? ', ' + fail + ' failed' : ', none failed'}${ask ? ', ' + ask + ' asked you' : ''}`;
 };
 
+function Verify({ r, className }) {
+  const [state, setState] = useState({ hash: '', text: '' });
+  const text = state.hash === r.hash ? state.text : '';
+  const run = async () => {
+    const set = (t) => setState({ hash: r.hash, text: t });
+    set('Checking…');
+    try {
+      const res = await fetch('/api/account?op=verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ receipt: r }) });
+      const j = await res.json();
+      if (!res.ok || !j.ok) throw new Error(j.error);
+      set(j.hashMatches && j.signatureValid ? 'Signature valid' : !j.hashMatches ? 'Does not match its hash' : 'Signature not valid');
+    } catch (e) { set('Could not check'); }
+  };
+  return <button type="button" className={className} onClick={run}>{text || 'Verify'}</button>;
+}
+
 /* ---------- laptop: matches the Decision screen in the app design ---------- */
 function Compact({ items, all, open, setOpen }) {
   const { filter, setFilter, shown } = useFilter(items);
@@ -92,7 +119,7 @@ function Compact({ items, all, open, setOpen }) {
         </div>
         {checks.length > 0 ? (
           <>
-            <div className="rx-clab"><span>CHECKS, IN ORDER</span><em>{summaryOf(checks)}</em></div>
+            <div className="rx-clab"><span>CHECKS, IN ORDER</span><em>{coverageLine(r) || summaryOf(checks)}</em></div>
             <ul className="rx-cgrid">
               {checks.map((c) => (
                 <li key={c.key}>
@@ -114,6 +141,7 @@ function Compact({ items, all, open, setOpen }) {
           <div><small>Receipt hash</small><code>{short(r.hash)}</code><em>{linkText(r, all)}</em></div>
           <button type="button" className="rx-pill" onClick={() => copy(r.hash)}>Copy hash</button>
           <button type="button" className="rx-pill ghost" onClick={() => copy(r.sig)}>Copy signature</button>
+          <Verify r={r} className="rx-pill" />
         </div>
       </>
     );
@@ -170,7 +198,7 @@ function PhoneDetail({ it, all, onClose }) {
       {checks.length > 0 && (
         <div className="rx-box">
           <h4>Checks, in order</h4>
-          <p className="rx-fine">{summaryOf(checks)}</p>
+          <p className="rx-fine">{coverageLine(r) || summaryOf(checks)}</p>
           <ul className="rx-checks">
             {checks.map((c) => (
               <li key={c.key} className={c.res}><i /><span>{c.name}{c.msg ? <small>{c.msg}</small> : null}</span><em>{c.res === 'pass' ? 'Passed' : c.res === 'fail' ? 'Failed' : c.res === 'ask' ? 'Asked you' : '—'}</em></li>
@@ -185,6 +213,7 @@ function PhoneDetail({ it, all, onClose }) {
         <div className="rx-kv"><span>Previous receipt</span><code onClick={() => copy(r.prevHash)}>{short(r.prevHash)}</code></div>
         <div className="rx-kv"><span>Chain link</span><b>{linkText(r, all)}</b></div>
         {inputsOf(r).map(([ic, label, value]) => <div key={label} className="rx-kv"><span>{label}</span><b>{value}</b></div>)}
+        <Verify r={r} className="rx-btn" />
         <button type="button" className="rx-btn ghost" onClick={() => copy(JSON.stringify(r, null, 2))}>Copy full receipt</button>
         <p className="rx-fine">Each receipt is signed by your agent and carries the hash of the one before it. Tap any value to copy it.</p>
       </div>

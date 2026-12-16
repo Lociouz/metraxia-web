@@ -5,6 +5,7 @@ import Overview from './pages/Overview.jsx';
 import HowItWorks from './pages/HowItWorks.jsx';
 import LiveActivity from './pages/LiveActivity.jsx';
 import Safety from './pages/Safety.jsx';
+import Legal from './pages/Legal.jsx';
 import AppDesktop from './app/AppDesktop.jsx';
 
 const TABS = [
@@ -62,18 +63,20 @@ function Shell({ path, children }) {
         <MButton />
       </div>
       <footer className="foot">
-        <Link to="/safety" className="foot-pill"><Icon name="shield" size={18} /> Privacy policy</Link>
-        <Link to="/safety" className="foot-pill">Terms</Link>
-        <Link to="/safety" className="foot-pill"><Icon name="power" size={18} /> Kill switch</Link>
+        <Link to="/legal" className="foot-pill"><Icon name="shield" size={18} /> Privacy policy</Link>
+        <Link to="/legal" className="foot-pill">Terms</Link>
+        <Link to={APP_URL} className="foot-pill"><Icon name="power" size={18} /> Kill switch</Link>
         <span className="foot-note">Not investment advice</span>
       </footer>
     </div>
   );
 }
 
+const PAGES = { '/': <Overview />, '/how-it-works': <HowItWorks />, '/live-activity': <LiveActivity />, '/safety': <Safety />, '/legal': <Legal /> };
+
 export default function App() {
   const route = useRoute().replace(/\/+$/, '') || '/';
   if (route.startsWith('/app')) return <AppDesktop />;
-  const page = { '/': <Overview />, '/how-it-works': <HowItWorks />, '/live-activity': <LiveActivity />, '/safety': <Safety /> }[route] ?? <Overview />;
-  return <Shell path={route in { '/': 1, '/how-it-works': 1, '/live-activity': 1, '/safety': 1 } ? route : '/'}>{page}</Shell>;
+  const path = route in PAGES ? route : '/';
+  return <Shell path={path}>{PAGES[path]}</Shell>;
 }

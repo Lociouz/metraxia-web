@@ -16,6 +16,24 @@ function proposalErrors(p) {
   return errs;
 }
 
+const SECOND_ASK_BPS = 200;
+const SECOND_BLOCK_BPS = 500;
+const SECOND_MAX_AGE_MS = 15 * 60 * 1000;
+
+export function secondSourceGuard({ token, state, now }) {
+  const s = token?.second;
+  if (!s || s.status === 'off') return { id: 'second_source', status: 'na', why: 'no second price source is set up' };
+  if (!state.marketOpen) return { id: 'second_source', status: 'na', why: 'the market is closed' };
+  if (s.status !== 'ok' || !(token.refPrice > 0) || !(token.multiplier > 0)) return { id: 'second_source', status: 'skipped', why: 'the second price source did not answer' };
+  if (now - s.at > SECOND_MAX_AGE_MS) return { id: 'second_source', status: 'skipped', why: 'the second price is too old' };
+  const ref = token.refPrice / token.multiplier;
+  const bps = Math.round((Math.abs(s.price - ref) / ref) * 10000);
+  const words = `Two price sources disagree by ${(bps / 100).toFixed(1)}%. Base says $${ref.toFixed(2)} per share and the second source says $${s.price.toFixed(2)}.`;
+  if (bps > SECOND_BLOCK_BPS) return { id: 'second_source', status: 'block', code: 'SECOND_SOURCE_DISAGREES', message: words, retry: 'later' };
+  if (bps > SECOND_ASK_BPS) return { id: 'second_source', status: 'escalate', code: 'SECOND_SOURCE_DISAGREES', message: words, retry: 'later' };
+  return { id: 'second_source', status: 'pass', data: { bps } };
+}
+
 /**
  * Pure evaluation. No side effects, no model call.
  * Block always beats escalate, escalate beats approve. Any check that errors blocks.
@@ -48,22 +66,23 @@ export function evaluate({ mandate, proposal, state, halted = false, approvalGra
       results.push({ id: c.id, status: 'error', code: 'ENGINE_ERROR', message: `The "${c.id}" check failed to run (${e.message}). Failing closed.`, retry: 'later' });
     }
   }
-  const blocking = results.filter((r) => r.status === 'block' || r.status === 'error');
-  const escalating = results.filter((r) => r.status === 'escalate');
+  const all = [...results, secondSourceGuard(ctx)];
+  const blocking = all.filter((r) => r.status === 'block' || r.status === 'error');
+  const escalating = all.filter((r) => r.status === 'escalate');
   const verdict = blocking.length ? 'block' : escalating.length ? 'escalate' : 'approve';
   const reasonSrc = blocking.length ? blocking : escalating;
   const reasons = reasonSrc.map((r) => ({
     check: r.id, code: r.code, message: r.message, retry: r.retry, retryAfterMs: r.retryAfterMs, suggestion: r.suggestion, data: r.data,
   }));
   const coverage = {
-    ran: results.filter((r) => ['pass', 'block', 'escalate'].includes(r.status)).map((r) => r.id),
-    notRun: results.filter((r) => ['skipped', 'error'].includes(r.status)).map((r) => ({ id: r.id, why: r.why ?? r.message })),
-    notApplicable: results.filter((r) => r.status === 'na').map((r) => ({ id: r.id, why: r.why })),
+    ran: all.filter((r) => ['pass', 'block', 'escalate'].includes(r.status)).map((r) => r.id),
+    notRun: all.filter((r) => ['skipped', 'error'].includes(r.status)).map((r) => ({ id: r.id, why: r.why ?? r.message })),
+    notApplicable: all.filter((r) => r.status === 'na').map((r) => ({ id: r.id, why: r.why })),
   };
   const t = ctx.token;
   const inputs = {
     marketOpen: !!state.marketOpen,
-    token: t ? { symbol: t.symbol, multiplier: t.multiplier, refPrice: t.refPrice, refUpdatedAt: t.refUpdatedAt, dexPrice: t.dexPrice, poolDepthUsd: t.poolDepthUsd } : null,
+    token: t ? { symbol: t.symbol, multiplier: t.multiplier, refPrice: t.refPrice, refUpdatedAt: t.refUpdatedAt, dexPrice: t.dexPrice, poolDepthUsd: t.poolDepthUsd, secondPrice: t.second?.status === 'ok' ? t.second.price : null } : null,
     portfolioTotalUsd: Math.round(totalValue(state) * 100) / 100,
     positionValueUsd: Math.round(positionValue(state, addr) * 100) / 100,
     cashUsd: state.portfolio?.cashUsd,

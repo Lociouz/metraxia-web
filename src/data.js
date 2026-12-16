@@ -35,6 +35,14 @@ export function ago(ts, now = Date.now()) {
 
 const DECISIONS = ['decision', 'release', 'release_blocked', 'execution'];
 
+function checkLine(r) {
+  const checks = Array.isArray(r.checks) ? r.checks : [];
+  if (!checks.length) return 'Checks passed.';
+  const passed = checks.filter((c) => c.status === 'pass').length;
+  const na = checks.filter((c) => c.status === 'na').length;
+  return na ? `${passed} checks passed, ${na} did not apply.` : `All ${passed} checks passed.`;
+}
+
 /** Turns raw signed receipts into what the screens show. Nothing here is invented. */
 export function describe(receipts = []) {
   const list = receipts.filter((r) => DECISIONS.includes(r.kind));
@@ -49,7 +57,7 @@ export function describe(receipts = []) {
     if (r.kind === 'release_blocked') status = 'Blocked';
     if (r.kind === 'execution') status = 'Swapped';
     const reason = r.reasons?.[0]?.message;
-    const text = status === 'Swapped' ? `${what}. Swapped from your wallet on Base.` : status === 'Approved' ? `${what}. All ${r.checks?.length ?? 14} checks passed.${r.kind === 'release' ? ' Released by your signature.' : ''}` : `${what}. ${reason ?? ''}`.trim();
+    const text = status === 'Swapped' ? `${what}. Swapped from your wallet on Base.` : status === 'Approved' ? `${what}. ${checkLine(r)}${r.kind === 'release' ? ' Released by your signature.' : ''}` : `${what}. ${reason ?? ''}`.trim();
     return { r, ticker, trade, what, status, reason, text, ts: r.ts, waiting: r.verdict === 'escalate' && r.kind === 'decision' && !resolved.has(r.tradeHash) };
   });
   const dayAgo = Date.now() - 86400000;

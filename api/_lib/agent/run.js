@@ -8,12 +8,13 @@ import { isUsMarketOpen } from './calendar.js';
 import { buildLiveState, createMultiplierTracker } from './liveState.js';
 import { proposeRebalance } from './rebalancer.js';
 import { totalValue, positionValue } from './checks.js';
-import { decide } from './engine.js';
+import { decide, evaluate } from './engine.js';
 import { readBalances } from './chain.js';
 import { signerFromEnv } from './keys.js';
 import { explainDecision } from '../bankr.js';
 import { proposeSellRule } from './sellrules.js';
 import { sendAlert } from '../notify.js';
+import { secondPrice } from '../second.js';
 
 /**
  * The Metraxia agent, running on the server. One pass looks at every wallet that has a signed
@@ -25,6 +26,8 @@ import { sendAlert } from '../notify.js';
 const OFFER_TTL_MS = 15 * 60 * 1000;
 const NEXT_PROPOSAL_MS = 30 * 60 * 1000;
 const RECEIPTS_KEPT = 200;
+const REPEAT_OFFER_MS = 24 * 60 * 60 * 1000;
+const REPEAT_BLOCK_MS = 2 * 60 * 60 * 1000;
 
 const mandateKey = (a) => `mx:mandate:${a}`;
 const agentKey = (a) => `mx:agent:${a}`;
@@ -86,6 +89,33 @@ const cfgFor = () => ({
   cashTargetPct: 40,
   bandPct: 2,
 });
+
+function nextProposal({ state, mandate, now, cfg, muted }) {
+  let view = state;
+  for (let i = 0; i < 12; i++) {
+    const p = proposeRebalance({ state: view, mandate, now, cfg });
+    if (!p) return null;
+    const token = p.token.toLowerCase();
+    if (p.side !== 'buy' || !muted[token]) return p;
+    const price = view.tokens?.[token]?.refPrice;
+    if (!price) return null;
+    const held = view.portfolio.positions[token]?.rawBalance ?? 0;
+    view = {
+      ...view,
+      portfolio: {
+        cashUsd: Math.max(0, view.portfolio.cashUsd - p.amountUsd),
+        positions: { ...view.portfolio.positions, [token]: { rawBalance: held + p.amountUsd / price } },
+      },
+    };
+  }
+  return null;
+}
+
+async function withSecond(state, tokenAddr, ticker, now) {
+  const t = state.tokens?.[tokenAddr];
+  if (!t) return state;
+  return { ...state, tokens: { ...state.tokens, [tokenAddr]: { ...t, second: await secondPrice(ticker, now) } } };
+}
 
 async function runOne(addr, ctx) {
   const lockKey = `mx:lock:${addr}`;
@@ -154,12 +184,23 @@ async function runOne(addr, ctx) {
     if (!offer && total > 0 && !halted) sell = proposeSellRule({ state: state0, mandate, rows, sellState: prev.sellState ?? {}, now });
     let newOffer = false;
 
+    const muted = {};
+    if (prev.mandateHash === mandate.hash) {
+      for (const [token, m] of Object.entries(prev.muted ?? {})) {
+        if (m.until > now && (balances.tokens[token] ?? 0) <= m.units) muted[token] = m;
+      }
+      if (prev.offer && prev.offer.side === 'buy' && !muted[prev.offer.token] && prev.offer.createdAt + REPEAT_OFFER_MS > now && (balances.tokens[prev.offer.token] ?? 0) <= 0) {
+        muted[prev.offer.token] = { until: prev.offer.createdAt + REPEAT_OFFER_MS, units: 0 };
+      }
+    }
+
     if (!offer && total > 0 && !halted && (sell.proposal || now >= nextProposalAt)) {
-      const proposal = sell.proposal ?? proposeRebalance({ state: state0, mandate, now, cfg: cfgFor(total) });
+      const proposal = sell.proposal ?? nextProposal({ state: state0, mandate, now, cfg: cfgFor(total), muted });
+      if (!proposal && Object.keys(muted).length) note = 'Nothing new to suggest. An earlier suggestion is not repeated today.';
       if (proposal) {
         const tokenAddr = proposal.token.toLowerCase();
         const st = stockByAddr[tokenAddr];
-        const state1 = build({ focusAddr: tokenAddr, market: { dexPrice: st?.dexPrice, poolDepthUsd: st?.liquidityUsd } });
+        const state1 = await withSecond(build({ focusAddr: tokenAddr, market: { dexPrice: st?.dexPrice, poolDepthUsd: st?.liquidityUsd } }), tokenAddr, st?.ticker, now);
         const symbol = mandate.allowlist.find((a) => a.address === tokenAddr)?.symbol ?? null;
         const head = await getJ(headKey(addr));
         const { decision, receipt, tradeHash, expiresAt } = decide({ mandate, proposal, state: state1, head, signer, symbol });
@@ -168,6 +209,7 @@ async function runOne(addr, ctx) {
         await setJ(headKey(addr), { seq: receipt.seq, hash: receipt.hash });
         verdict = decision.verdict;
         nextProposalAt = now + NEXT_PROPOSAL_MS;
+        if (proposal.side === 'buy') muted[tokenAddr] = { until: now + (decision.verdict === 'block' ? REPEAT_BLOCK_MS : REPEAT_OFFER_MS), units: balances.tokens[tokenAddr] ?? 0 };
         // Bankr's LLM Gateway writes the plain-English reason. It never changes the decision, and if Bankr is off or fails, the normal reason is shown.
         const why = await explainDecision({ side: proposal.side, symbol, amountUsd: proposal.amountUsd, verdict: decision.verdict, rationale: proposal.rationale, reasons: decision.reasons });
         if (decision.verdict === 'block') {
@@ -197,7 +239,7 @@ async function runOne(addr, ctx) {
       note = offer.explain || offer.rationale;
     }
 
-    await save({ state: 'ok', mandateHash: mandate.hash, ...snapshot, offer, nextProposalAt, note, halted, sellState: sell.sellState, signer: signer.publicHex });
+    await save({ state: 'ok', mandateHash: mandate.hash, ...snapshot, offer, nextProposalAt, note, halted, muted, sellState: sell.sellState, signer: signer.publicHex });
     if (newOffer && offer) await sendAlert(addr, offer);
     return { address: addr, status: 'ok', verdict, offer: Boolean(offer) };
   } finally {
@@ -231,4 +273,32 @@ export async function runAgent({ only = null, throttleMs = 0 } = {}) {
   }
   await setJ('mx:run:last', { at: now, wallets: results.length });
   return { ok: true, at: now, marketOpen: ctx.marketOpen, wallets: results.length, results };
+}
+
+export async function observeTrade({ address, side, ticker, amountUsd }) {
+  const addr = String(address).toLowerCase();
+  const rec = await getJ(mandateKey(addr));
+  if (!rec) throw new Error('Sign your mandate first.');
+  if (!(rec.verified === true && rec.verifiedSig === rec.signature) && !(await verifyMandate(rec))) throw new Error('The mandate signature does not match this wallet. Sign it again.');
+  const now = Date.now();
+  const data = await loadStocks(globalThis.fetch, now);
+  const stocks = data.stocks ?? [];
+  const stock = stocks.find((s) => s.ticker === String(ticker).toUpperCase());
+  if (!stock || !stock.address) throw new Error('No live data for that stock right now.');
+  const tokens = stocks.filter((s) => s.address).map((s) => ({
+    address: s.address, symbol: s.symbol ?? s.ticker, multiplier: s.multiplier, refPrice: s.refPrice, refUpdatedAt: s.refUpdatedAt, paused: s.paused,
+  }));
+  const registry = Object.fromEntries(stocks.map((s) => [s.ticker, s.address ?? s.ticker]));
+  const mandate = buildMandate(rec, registry);
+  const balances = await readBalances(addr, mandate.allowlist.map((a) => a.address), {});
+  const tracker = createMultiplierTracker((await getJ('mx:mult')) || {});
+  const state0 = buildLiveState({
+    now, tokens, balances, marketOpen: isUsMarketOpen(now), changedAt: tracker.snapshot().changedAt,
+    allowAddrs: new Set([...mandate.allowlist.map((a) => a.address), stock.address]),
+    focusAddr: stock.address, market: { dexPrice: stock.dexPrice, poolDepthUsd: stock.liquidityUsd },
+  });
+  const state = await withSecond(state0, stock.address, stock.ticker, now);
+  const haltRec = await getJ(`mx:halt:${addr}`);
+  const d = evaluate({ mandate, proposal: { id: 'observe', side, token: stock.address, amountUsd }, state, halted: Boolean(haltRec && haltRec.halted) });
+  return { verdict: d.verdict, reasons: d.reasons.map((r) => r.message), coverage: d.coverage };
 }

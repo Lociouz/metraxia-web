@@ -29,7 +29,9 @@ export function agentText(a) {
   switch (a.state) {
     case 'online': return ['Your agent is running', `Last check ${ago(a.at)}.${a.note ? ' ' + a.note : ''}`];
     case 'halted': return ['Trading is halted', 'Your agent proposes nothing until you resume.'];
-    case 'stale': return ['Your agent is catching up', `Last check ${ago(a.at)}. It checks again soon.`];
+    case 'stale': return Date.now() - a.at > 30 * 60000
+      ? ['Your agent has stopped checking', `Last check ${ago(a.at)}. Nothing is suggested or traded while it is stopped, and your funds stay in your wallet. Offers expire after 15 minutes.`]
+      : ['Your agent is catching up', `Last check ${ago(a.at)}. It checks again soon.`];
     case 'idle': return ['Your agent starts after setup', 'Connect your wallet and sign your mandate.'];
     case 'none': return ['Your agent is getting ready', 'It starts within a few minutes of signing your mandate.'];
     case 'unverified': return ['Sign your mandate again', a.note || 'The signature does not match this wallet.'];

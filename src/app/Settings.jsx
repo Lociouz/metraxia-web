@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './settings.css';
 import { shortAddr } from './wallet.js';
+import Legal from '../pages/Legal.jsx';
 
 const P = {
   wallet: <><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M16 12.5h2.5" /><path d="M5 6l11-2.5" /></>,
@@ -49,8 +50,7 @@ export default function Settings({ app, halted, onHalt, phone = false }) {
     const j = await app.ownerRequest('/api/notify', 'alerts-on');
     if (!j || !j.link) return;
     setTgLink(j.link);
-    setNote('Tap Open Telegram below, then tap Start there.');
-    try { window.open(j.link, '_blank', 'noopener'); } catch { /* some wallet browsers block this, the button below still works */ }
+    setNote('Open the Telegram app below, then tap Start there.');
     let tries = 0;
     clearInterval(timer.current);
     timer.current = setInterval(async () => {
@@ -60,9 +60,13 @@ export default function Settings({ app, halted, onHalt, phone = false }) {
     }, 3000);
   };
 
-  const copyLink = async () => {
-    try { await navigator.clipboard.writeText(tgLink); setNote('Link copied. Paste it into any Telegram chat, tap it, then tap Start.'); }
-    catch { setNote('Press and hold the Open Telegram button to copy its link.'); }
+  let bot = '';
+  let start = '';
+  try { const u = new URL(tgLink); bot = u.pathname.slice(1); start = u.searchParams.get('start') || ''; } catch { /* no link yet */ }
+  const command = '/start ' + start;
+  const copyCommand = async () => {
+    try { await navigator.clipboard.writeText(command); setNote(`Copied. Open @${bot} in Telegram, paste it and send.`); }
+    catch { setNote('Press and hold the command below to copy it.'); }
   };
 
   return (
@@ -87,9 +91,10 @@ export default function Settings({ app, halted, onHalt, phone = false }) {
         </Row>
         {tgLink && !linked && (
           <div className="st-link">
-            <a className="st-chip" href={tgLink} target="_blank" rel="noopener noreferrer">Open Telegram</a>
-            <button type="button" className="st-pill" onClick={copyLink}>Copy link</button>
-            <small>This link works for 15 minutes. Tap Start in Telegram.</small>
+            <a className="st-chip" href={`tg://resolve?domain=${bot}&start=${start}`}>Open Telegram app</a>
+            <button type="button" className="st-pill" onClick={copyCommand}>Copy start command</button>
+            <small style={{ userSelect: 'all', wordBreak: 'break-all' }}>{command}</small>
+            <small>If the button does nothing, send that command to @{bot}. It works for 15 minutes.</small>
           </div>
         )}
         <Row icon="globe" title="Eligibility" sub={app.saved.eligible ? `Confirmed${app.saved.region ? ' for ' + app.saved.region : ''}` : 'Not confirmed yet'}>
@@ -98,6 +103,7 @@ export default function Settings({ app, halted, onHalt, phone = false }) {
       </div>
       {app.error && <p className={phone ? 'st-err' : 'ax-err'} role="alert">{app.error}</p>}
       {phone && <div className="st-data"><YourData app={app} /></div>}
+      {phone && <details className="st-data"><summary>Privacy and terms</summary><Legal /></details>}
     </div>
   );
 }
