@@ -4,7 +4,9 @@ import { redis } from '../store.js';
 import { loadStocks } from '../market.js';
 import { compileMandate } from '../../../src/app/compile.js';
 import { createMandate } from './mandate.js';
-import { isUsMarketOpen } from './calendar.js';
+import { isUsMarketOpen, regimeAt } from './calendar.js';
+import { juryFor } from '../jury.js';
+import { sampleMarket } from '../evidence.js';
 import { buildLiveState, createMultiplierTracker } from './liveState.js';
 import { proposeRebalance } from './rebalancer.js';
 import { totalValue, positionValue } from './checks.js';
@@ -114,7 +116,8 @@ function nextProposal({ state, mandate, now, cfg, muted }) {
 async function withSecond(state, tokenAddr, ticker, now) {
   const t = state.tokens?.[tokenAddr];
   if (!t) return state;
-  return { ...state, tokens: { ...state.tokens, [tokenAddr]: { ...t, second: await secondPrice(ticker, now) } } };
+  const second = await secondPrice(ticker, now);
+  return { ...state, tokens: { ...state.tokens, [tokenAddr]: { ...t, second, jury: juryFor({ regime: regimeAt(now), now, token: t, second }) } } };
 }
 
 async function runOne(addr, ctx) {
@@ -265,6 +268,7 @@ export async function runAgent({ only = null, throttleMs = 0 } = {}) {
   await setJ('mx:mult', snap);
 
   const ctx = { now, stocks, stockByAddr, tokens, registry, changedAt: snap.changedAt, marketOpen: isUsMarketOpen(now), signer, decimals: {}, throttleMs };
+  if (!only) await sampleMarket({ stocks, regime: regimeAt(now), now });
   const owners = only ? [String(only).toLowerCase()] : await listOwners();
   const results = [];
   for (const addr of owners) {
