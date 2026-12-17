@@ -34,13 +34,13 @@ export const readChecks = (r) => {
   if (!Array.isArray(r.checks)) return [];
   const why = {};
   for (const x of r.coverage?.notApplicable ?? []) why[x.id] = 'Did not apply: ' + x.why;
-  for (const x of r.coverage?.notRun ?? []) why[x.id] = 'Did not run: ' + x.why;
+  for (const x of r.coverage?.notRun ?? []) why[x.id] = 'Skipped: ' + x.why;
   return r.checks.map((c, i) => { const out = readCheck(c, i); return why[c?.id] ? { ...out, msg: why[c.id] } : out; });
 };
 const coverageLine = (r) => {
   const c = r.coverage;
   if (!c) return '';
-  return `${c.ran.length} protections ran, ${c.notApplicable.length} did not apply, ${c.notRun.length} could not run`;
+  return `${c.ran.length} protections ran, ${c.notApplicable.length} did not apply, ${c.notRun.length} were skipped`;
 };
 
 export const statusWord = (it) => (it.status === 'Swapped' ? 'Executed' : it.waiting ? 'Needs you' : it.status === 'Escalated' ? 'Asked you' : it.status);
