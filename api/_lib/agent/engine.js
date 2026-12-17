@@ -82,7 +82,7 @@ export function evaluate({ mandate, proposal, state, halted = false, approvalGra
   const t = ctx.token;
   const inputs = {
     marketOpen: !!state.marketOpen,
-    token: t ? { symbol: t.symbol, multiplier: t.multiplier, refPrice: t.refPrice, refUpdatedAt: t.refUpdatedAt, dexPrice: t.dexPrice, poolDepthUsd: t.poolDepthUsd, secondPrice: t.second?.status === 'ok' ? t.second.price : null } : null,
+    token: t ? { symbol: t.symbol, multiplier: t.multiplier, refPrice: t.refPrice, refUpdatedAt: t.refUpdatedAt, dexPrice: t.dexPrice, poolDepthUsd: t.poolDepthUsd, secondPrice: t.second?.status === 'ok' ? t.second.price : null, jury: t.jury ?? null } : null,
     portfolioTotalUsd: Math.round(totalValue(state) * 100) / 100,
     positionValueUsd: Math.round(positionValue(state, addr) * 100) / 100,
     cashUsd: state.portfolio?.cashUsd,
