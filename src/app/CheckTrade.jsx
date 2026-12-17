@@ -50,7 +50,7 @@ export default function CheckTrade({ address, stocks = [] }) {
           <b>{WORDS[result.verdict]}</b>
           {result.reasons.map((m) => <p key={m}>{m}</p>)}
           <button type="button" style={{ ...field, height: 38, background: 'transparent', color: 'inherit', cursor: 'pointer' }} onClick={() => { const list = readLog(); const i = list.length - 1; if (i >= 0) { list[i].wrong = !mark; writeLog(list); setLog(list); setMark(!mark); } }}>{mark ? 'Marked as wrong' : 'This looks wrong'}</button>
-          <small>{result.coverage.ran.length} protections ran, {result.coverage.notApplicable.length} did not apply, {result.coverage.notRun.length} could not run.</small>
+          <small>{result.coverage.ran.length} protections ran, {result.coverage.notApplicable.length} did not apply, {result.coverage.notRun.length} were skipped.</small>
         </div>
       )}
       {log.length > 0 && <small>Your last {log.length} checks: {log.filter((l) => l.verdict === 'approve').length} allowed, {log.filter((l) => l.verdict === 'escalate').length} would ask you, {log.filter((l) => l.verdict === 'block').length} blocked, {log.filter((l) => l.wrong).length} marked wrong.</small>}
