@@ -108,7 +108,7 @@ export function useApp({ stocks, st }) {
     } finally { setBusy(''); }
   };
   const disconnect = () => {
-    if (saved.kind === 'walletconnect') walletDisconnect();
+    if (saved.kind === 'walletconnect' || saved.kind === 'appkit') walletDisconnect();
     setSession(null); setView(null); setError('');
     const n = {}; setSaved(n); write(n);
   };
