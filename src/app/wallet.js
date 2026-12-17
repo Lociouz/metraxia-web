@@ -123,6 +123,7 @@ async function appKit() {
         features: { analytics: false, email: false, socials: false, onramp: false, swaps: false },
         allWallets: 'SHOW',
         themeMode: 'dark',
+        themeVariables: { '--w3m-z-index': 2147483000, '--apkt-z-index': 2147483000 },
       });
     })().catch((e) => { akPromise = null; throw e; });
   }
@@ -149,11 +150,14 @@ async function connectAppKit() {
   await new Promise((resolve, reject) => {
     let finished = false;
     let timer = null;
+    let opened = false;
     const stops = [];
+    const openWatch = setTimeout(() => { if (!opened) end(reject, new Error('The wallet list did not open. Reload the page and try again.')); }, 6000);
     const end = (fn, value) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      clearTimeout(openWatch);
       stops.forEach((s) => { try { s(); } catch (e) { /* already stopped */ } });
       fn(value);
     };
@@ -163,10 +167,11 @@ async function connectAppKit() {
         clearTimeout(timer);
         timer = setTimeout(() => end(reject, new Error('Connection cancelled.')), 2500);
       } else if (st && st.open) {
+        opened = true;
         clearTimeout(timer);
       }
     }));
-    modal.open({ view: 'Connect' });
+    Promise.resolve(modal.open({ view: 'Connect' })).catch((e) => end(reject, new Error('The wallet list could not open: ' + String((e && e.message) || e))));
   });
   try { localStorage.setItem(AK_SEEN, '1'); } catch (e) { /* storage may be blocked */ }
   return readyProvider(modal);
