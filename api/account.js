@@ -211,6 +211,97 @@ async function observe(req, res) {
   }
 }
 
+async function juryNow(req, res) {
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('cache-control', 's-maxage=30, stale-while-revalidate=60');
+  try {
+    const { loadStocks } = await import('./_lib/market.js');
+    const { regimeAt, CALENDAR_VERSION } = await import('./_lib/agent/calendar.js');
+    const { juryFor } = await import('./_lib/jury.js');
+    const { secondPrice } = await import('./_lib/second.js');
+    const now = Date.now();
+    const regime = regimeAt(now);
+    const data = await loadStocks(globalThis.fetch, now);
+    const stocks = await Promise.all((data.stocks ?? []).map(async (s) => {
+      const second = regime === 'POLICED' ? await secondPrice(s.ticker, now) : { status: 'off' };
+      const j = juryFor({ regime, now, token: s, second });
+      const gap = s.refPrice > 0 && s.dexPrice > 0 ? Math.round(((s.dexPrice - s.refPrice) / s.refPrice) * 10000) : null;
+      return { ticker: s.ticker, verdict: j.verdict, dispersionBps: j.dispersionBps ?? null, jurors: j.jurors, gapToReferenceBps: gap };
+    }));
+    return res.status(200).json({ ok: true, regime, calendarVersion: CALENDAR_VERSION, stocks });
+  } catch (e) {
+    res.setHeader('cache-control', 'no-store');
+    return fail(res, 502, String(e.message || e));
+  }
+}
+
+async function juryStats(req, res) {
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('cache-control', 's-maxage=600, stale-while-revalidate=1200');
+  try {
+    const { readSamples, summarize } = await import('./_lib/evidence.js');
+    const samples = await readSamples();
+    return res.status(200).json({ ok: true, samples: samples.length, since: samples[0]?.t ?? null, byRegime: summarize(samples) });
+  } catch (e) {
+    res.setHeader('cache-control', 'no-store');
+    return fail(res, 502, String(e.message || e));
+  }
+}
+
+async function smoke(req, res) {
+  res.setHeader('cache-control', 'no-store');
+  const need = process.env.INGEST_KEY || '';
+  if (!need || String(req.query?.key ?? '') !== need) return res.status(401).json({ ok: false, error: 'key required' });
+  const results = [];
+  const test = async (name, fn) => {
+    try { const detail = await fn(); results.push({ name, pass: true, detail }); }
+    catch (e) { results.push({ name, pass: false, detail: String((e && e.message) || e) }); }
+  };
+  const market = await import('./_lib/market.js');
+  let stocks = [];
+  await test('Base tokenized stocks list', async () => {
+    stocks = (await market.loadStocks(globalThis.fetch, Date.now())).stocks ?? [];
+    const withAddress = stocks.filter((s) => s.address).length;
+    if (withAddress < 5) throw new Error(`only ${withAddress} stocks have a token address`);
+    return `${withAddress} stocks with addresses`;
+  });
+  await test('Pool prices', async () => {
+    const n = stocks.filter((s) => s.dexPrice > 0).length;
+    if (n < 5) throw new Error(`only ${n} stocks have a pool price`);
+    return `${n} stocks with a pool price`;
+  });
+  await test('Pool candles at minute size', async () => {
+    const a = stocks.find((s) => s.address)?.address;
+    const priced = await market.fetchPriced([a]);
+    const pool = priced[a]?.poolAddress;
+    if (!pool) throw new Error('no pool found');
+    const j = await market.getJson(`https://api.geckoterminal.com/api/v2/networks/base/pools/${pool}/ohlcv/minute?aggregate=1&limit=5&include_empty_intervals=true`);
+    const n = j.data?.attributes?.ohlcv_list?.length ?? 0;
+    if (!n) throw new Error('no candles returned');
+    return `${n} candles`;
+  });
+  await test('Second price source (Finnhub)', async () => {
+    if (!process.env.FINNHUB_API_KEY) return 'not set up (optional)';
+    const { secondPrice } = await import('./_lib/second.js');
+    const s = await secondPrice('AAPL', Date.now() + 61000);
+    if (s.status !== 'ok') throw new Error('Finnhub did not answer');
+    return `AAPL ${s.price}`;
+  });
+  await test('Storage read and write', async () => {
+    const { redis } = await import('./_lib/store.js');
+    await redis(['SET', 'mx:smoke', 'ok', 'EX', '60']);
+    if ((await redis(['GET', 'mx:smoke'])) !== 'ok') throw new Error('read back failed');
+    await redis(['DEL', 'mx:smoke']);
+    return 'ok';
+  });
+  await test('Agent signing key', async () => {
+    const { signerFromEnv } = await import('./_lib/agent/keys.js');
+    return 'public key ' + signerFromEnv().publicHex.slice(0, 16) + '…';
+  });
+  const passed = results.filter((r) => r.pass).length;
+  return res.status(200).json({ ok: passed === results.length, passed, total: results.length, results });
+}
+
 async function replay(req, res) {
   res.setHeader('cache-control', 'no-store');
   if (req.method !== 'POST') return fail(res, 405, 'method not allowed');
@@ -255,5 +346,8 @@ export default async function handler(req, res) {
   if (op === 'observe') return observe(req, res);
   if (op === 'verify') return verifyReceipt(req, res);
   if (op === 'replay') return replay(req, res);
+  if (op === 'jury') return juryNow(req, res);
+  if (op === 'jurystats') return juryStats(req, res);
+  if (op === 'smoke') return smoke(req, res);
   return fail(res, 404, 'not found');
 }
