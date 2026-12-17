@@ -23,3 +23,15 @@ export function isUsMarketOpen(ms) {
   const close = EARLY_CLOSE_MIN[date] ?? 16 * 60;
   return minutes >= 9 * 60 + 30 && minutes < close;
 }
+
+export const CALENDAR_VERSION = 'nyse-2026-2027';
+
+export function regimeAt(ms) {
+  const { date, minutes, weekday } = newYorkParts(ms);
+  if (weekday === 'Sat' || weekday === 'Sun' || HOLIDAYS.has(date)) return 'VOID';
+  const close = EARLY_CLOSE_MIN[date] ?? 16 * 60;
+  if (minutes >= 9 * 60 + 30 && minutes < close) return 'POLICED';
+  const afterEnd = EARLY_CLOSE_MIN[date] ? 17 * 60 : 20 * 60;
+  if ((minutes >= 4 * 60 && minutes < 9 * 60 + 30) || (minutes >= close && minutes < afterEnd)) return 'EXTENDED';
+  return 'VOID';
+}
