@@ -101,8 +101,83 @@ async function connectWalletConnect() {
   return provider;
 }
 
-/** Closes the WalletConnect session when the person disconnects. */
+let akPromise = null;
+const AK_SEEN = 'metraxia-appkit-seen';
+
+async function appKit() {
+  if (!akPromise) {
+    akPromise = (async () => {
+      const projectId = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID;
+      if (!projectId) throw new Error('Wallet list is not switched on for this site yet.');
+      const [{ createAppKit }, { EthersAdapter }, { base }] = await Promise.all([
+        import('@reown/appkit'),
+        import('@reown/appkit-adapter-ethers'),
+        import('@reown/appkit/networks'),
+      ]);
+      return createAppKit({
+        adapters: [new EthersAdapter()],
+        networks: [base],
+        defaultNetwork: base,
+        projectId,
+        metadata: { name: 'Metraxia', description: 'Policy-controlled AI stock agent on Base', url: window.location.origin, icons: [window.location.origin + '/favicon.ico'] },
+        features: { analytics: false, email: false, socials: false, onramp: false, swaps: false },
+        allWallets: 'SHOW',
+        themeMode: 'dark',
+      });
+    })().catch((e) => { akPromise = null; throw e; });
+  }
+  return akPromise;
+}
+
+async function readyProvider(modal) {
+  for (let i = 0; i < 12; i++) {
+    const address = modal.getAddress && modal.getAddress();
+    const provider = modal.getWalletProvider && modal.getWalletProvider();
+    if (address && provider) return { provider, address };
+    await sleep(250);
+  }
+  throw new Error('The wallet connected but did not finish. Try again.');
+}
+
+/** The full wallet list. It opens the installed wallet app on a phone, or shows a QR code on a laptop. */
+async function connectAppKit() {
+  const modal = await appKit();
+  let restore = false;
+  try { restore = Boolean(localStorage.getItem(AK_SEEN)); } catch (e) { /* storage may be blocked */ }
+  for (let i = 0; restore && i < 6 && !(modal.getAddress && modal.getAddress()); i++) await sleep(250);
+  if (modal.getAddress && modal.getAddress() && modal.getWalletProvider && modal.getWalletProvider()) return readyProvider(modal);
+  await new Promise((resolve, reject) => {
+    let finished = false;
+    let timer = null;
+    const stops = [];
+    const end = (fn, value) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      stops.forEach((s) => { try { s(); } catch (e) { /* already stopped */ } });
+      fn(value);
+    };
+    stops.push(modal.subscribeAccount((acc) => { if (acc && acc.isConnected && acc.address) end(resolve); }));
+    stops.push(modal.subscribeState((st) => {
+      if (st && st.open === false && !finished) {
+        clearTimeout(timer);
+        timer = setTimeout(() => end(reject, new Error('Connection cancelled.')), 2500);
+      } else if (st && st.open) {
+        clearTimeout(timer);
+      }
+    }));
+    modal.open({ view: 'Connect' });
+  });
+  try { localStorage.setItem(AK_SEEN, '1'); } catch (e) { /* storage may be blocked */ }
+  return readyProvider(modal);
+}
+
+/** Closes the wallet session when the person disconnects. */
 export async function walletDisconnect() {
+  try { localStorage.removeItem(AK_SEEN); } catch (e) { /* storage may be blocked */ }
+  if (akPromise) {
+    try { const m = await akPromise; if (m.disconnect) await m.disconnect(); } catch (e) { /* the session was already closed */ }
+  }
   if (!wcPromise) return;
   try {
     const p = await wcPromise;
@@ -112,7 +187,7 @@ export async function walletDisconnect() {
 
 /**
  * Connecting only reads your PUBLIC address. Metraxia never asks for a seed phrase or private key.
- * kind: 'passkey' | 'coinbase' | 'browser' | 'walletconnect'. Returns { provider, address, kind }.
+ * kind: 'appkit' | 'passkey' | 'coinbase' | 'browser' | 'walletconnect'. Returns { provider, address, kind }.
  */
 export async function connect(kind) {
   let provider;
@@ -127,9 +202,12 @@ export async function connect(kind) {
     }
   } else if (kind === 'browser') {
     provider = await pickInjected();
-    if (!provider) throw new Error("No wallet found in this browser. On a phone, open this page inside your wallet app's browser (MetaMask, Trust, Rabby), or choose Passkey or Coinbase Wallet.");
+    if (!provider) throw new Error('No wallet found in this browser. Choose All wallets to open your wallet app, or choose Passkey or Coinbase Wallet.');
   } else if (kind === 'walletconnect') {
     provider = await connectWalletConnect();
+  } else if (kind === 'appkit') {
+    const ready = await connectAppKit();
+    return { provider: ready.provider, address: ready.address, kind };
   } else {
     throw new Error('This option is not available yet.');
   }
@@ -209,7 +287,7 @@ export async function sendCalls(session, calls) {
     if (!id) throw new Error('The wallet did not accept the swap request.');
     return callsResult(provider, id);
   }
-  if (kind !== 'walletconnect') await switchToBase(provider);
+  if (kind !== 'walletconnect' && kind !== 'appkit') await switchToBase(provider);
   let last;
   for (const c of calls) {
     last = await provider.request({ method: 'eth_sendTransaction', params: [{ from: address, to: c.to, value: c.value || '0x0', data: c.data + suffix.slice(2) }] });
