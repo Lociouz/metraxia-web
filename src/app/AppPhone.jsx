@@ -113,9 +113,10 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
     if (await app.connect(k)) setModal(false);
   };
   const OPTS = [
+    ['appkit', 'All wallets', 'MetaMask, Bitget, Binance, Trust, Rainbow and more', 'grid', true],
     ['passkey', 'Passkey smart wallet', 'Face ID or fingerprint, no extension', 'lock', true],
     ['coinbase', 'Coinbase Wallet', 'Connect with the Coinbase app or extension', 'bot'],
-    ['browser', 'Browser wallet', 'MetaMask, Rabby and other extension wallets', 'grid'],
+    ['browser', 'Browser wallet', 'Only inside a wallet app\'s own browser', 'grid'],
     ['walletconnect', 'WalletConnect', 'Scan with a mobile wallet', 'spark'],
   ];
   const Err = () => (app.error ? <p className="ap-err" role="alert">{app.error}</p> : null);
