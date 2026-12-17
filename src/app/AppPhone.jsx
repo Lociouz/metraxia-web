@@ -110,7 +110,10 @@ export default function AppPhone({ kit, go, app, modal, setModal, sd, rec, tape,
   const [title, lede] = TITLES[sc] ?? TITLES.home;
 
   const pickWallet = async (k) => {
-    if (await app.connect(k)) setModal(false);
+    if (k === 'appkit') setModal(false);
+    const ok = await app.connect(k);
+    if (ok) setModal(false);
+    else if (k === 'appkit') setModal(true);
   };
   const OPTS = [
     ['appkit', 'All wallets', 'MetaMask, Bitget, Binance, Trust, Rainbow and more', 'grid', true],
