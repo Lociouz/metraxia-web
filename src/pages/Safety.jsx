@@ -1,27 +1,53 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Icon, Link } from '../ui.jsx';
 import { CHECKS, CHECK_COUNT } from '../checks.js';
-import { describe, useEngineState, useReceipts } from '../data.js';
 
 const PRINCIPLES = [
   ['shieldCheck', 'Block always wins', 'If any check blocks, the trade does not run. An escalation can never override a block, and a check that errors counts as a block.'],
-  ['x', 'The agent cannot approve itself', 'The agent proposes. Only code decides, and only your signature releases a trade over your limit.'],
-  ['lock', 'Metraxia never holds your funds', 'Trades run through your own smart account. Connecting is read-only and nothing moves without your signature and the limits you set.'],
-  ['clock', 'Silence means no', 'An approval request that nobody answers expires as a block, so a trade never waits open.'],
-  ['doc', 'Every decision leaves a receipt', 'Each decision is signed and chained to the one before, so a changed or missing receipt is detectable.'],
+  ['x', 'The agent cannot approve itself', 'The agent proposes and code decides. Nothing is swapped until you approve that trade in your wallet.'],
+  ['lock', 'Metraxia never holds your funds', 'Swaps go from your own wallet. Connecting is read-only, and nothing moves without your approval and the limits you set.'],
+  ['clock', 'Silence means no', 'A suggestion nobody answers expires after 15 minutes and nothing is traded.'],
+  ['doc', 'Every decision leaves a receipt', 'Each decision is signed and chained to the one before, so a changed or missing receipt is detectable. You can verify any receipt in the app.'],
   ['power', 'One tap kill switch', 'Halt all trading at any time. Only your signature can turn it back on.'],
 ];
 
+const SAYS = { AGREE: 'Sources agree', SPLIT: 'Sources differ', HUNG: 'Sources disagree', BLIND: 'Not enough sources' };
+const REGIMES = { POLICED: 'Market open', EXTENDED: 'Extended hours', VOID: 'Market closed' };
+const pct = (bps) => (bps === null || bps === undefined ? 'n/a' : (bps / 100).toFixed(2) + '%');
+
+function PriceJury() {
+  const [live, setLive] = useState(null);
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    let on = true;
+    fetch('/api/account?op=jury').then((r) => r.json()).then((j) => { if (on && j.ok) setLive(j); }).catch(() => {});
+    fetch('/api/account?op=jurystats').then((r) => r.json()).then((j) => { if (on && j.ok) setStats(j); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
+  return (
+    <div className="card">
+      <h2>Price check, live</h2>
+      <p className="muted" style={{ fontSize: 14, lineHeight: 1.45 }}>{live ? REGIMES[live.regime] + '. ' : ''}Independent prices are compared before a trade. When there are too few fresh sources, it says so instead of guessing.</p>
+      <div className="kv">
+        {live ? live.stocks.map((s) => (
+          <div key={s.ticker}><span>{s.ticker}</span><b>{SAYS[s.verdict]}{s.dispersionBps !== null ? ` (${pct(s.dispersionBps * 1)})` : ''}</b></div>
+        )) : <div><span>Loading</span><b>…</b></div>}
+      </div>
+      {stats && stats.samples > 0 && (
+        <p className="muted" style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>
+          How far the onchain price sits from the reference, measured over {stats.samples} checks: {['POLICED', 'EXTENDED', 'VOID'].filter((r) => stats.byRegime[r].samples > 0).map((r) => `${REGIMES[r].toLowerCase()} typically ${pct(stats.byRegime[r].medianBps)}, 9 in 10 within ${pct(stats.byRegime[r].p90Bps)}`).join('; ')}.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function Safety() {
-  const { data: rec } = useReceipts();
-  const { data: st } = useEngineState();
-  const d = describe(rec?.receipts ?? []);
-  const halted = st && !st.empty ? st.halted : undefined;
   return (
     <>
       <div className="page-head">
         <div><h1>Safety</h1><p>How Metraxia keeps the agent inside your rules</p></div>
-        <span className="badge"><span className="dot" /> {halted === undefined ? 'Status unknown' : halted ? 'Trading halted' : 'Trading active'}</span>
+        <span className="badge"><Icon name="lock" size={20} /> You approve every swap</span>
       </div>
       <div className="row safety-grid">
         {PRINCIPLES.map(([icon, title, text]) => (
@@ -36,17 +62,18 @@ export default function Safety() {
         <div className="card">
           <h2>Receipt chain</h2>
           <div className="kv">
-            <div><span>Receipts recorded</span><b>{d.count || 0}</b></div>
-            <div><span>Latest receipt</span><b style={{ fontSize: 13 }}>{d.lastHash ? d.lastHash.slice(0, 24) + '…' : 'None yet'}</b></div>
-            <div><span>Mode</span><b>{st && !st.empty ? (st.paperMode ? 'Paper (simulated fills)' : 'Live') : '—'}</b></div>
-            <div><span>Mandate version</span><b>{st && !st.empty && st.mandateVersion !== undefined ? 'v' + st.mandateVersion : '—'}</b></div>
+            <div><span>Signed with</span><b>Agent key (ed25519)</b></div>
+            <div><span>Linked by</span><b>Hash of the receipt before</b></div>
+            <div><span>Each receipt shows</span><b>{CHECK_COUNT} checks</b></div>
+            <div><span>Where to see yours</span><b>Receipts in the app</b></div>
           </div>
-          <p className="muted" style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>Verify a chain yourself with <b>npm run verify</b> in the engine project.</p>
+          <p className="muted" style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>Open any receipt in the app and tap Verify to check its signature.</p>
         </div>
       </div>
+      <div className="row s-wide"><PriceJury /></div>
       <div className="legal">
-        <div className="card" id="privacy"><h3>Privacy policy</h3><p>Connecting a wallet shares only your public address. Metraxia does not ask for your seed phrase or private keys, and the receipts shown here contain no personal data.</p></div>
-        <div className="card" id="terms"><h3>Terms</h3><p>Tokenized stocks on Base are only available to people in eligible jurisdictions outside the US. Trading stays blocked until you confirm your region.</p></div>
+        <div className="card" id="privacy"><h3>Privacy policy</h3><p>What we store and who else is involved. Metraxia never asks for your seed phrase or private keys. <Link to="/legal" style={{ textDecoration: 'underline' }}>Read it</Link></p></div>
+        <div className="card" id="terms"><h3>Terms</h3><p>Tokenized stocks on Base are not available to US persons. Trading stays blocked until you confirm your region. <Link to="/legal" style={{ textDecoration: 'underline' }}>Read the terms</Link></p></div>
         <div className="card" id="kill-switch"><h3>Not investment advice</h3><p>Metraxia is software that follows rules you set. It does not give investment advice, and any trade can lose money.</p></div>
       </div>
     </>
