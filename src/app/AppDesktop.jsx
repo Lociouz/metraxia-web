@@ -37,9 +37,10 @@ const copy = (t) => { try { navigator.clipboard.writeText(t); } catch (e) { /* i
 /* ---------- wallet picker ---------- */
 function WalletModal({ app, onClose }) {
   const OPTS = [
+    ['appkit', 'All wallets', 'MetaMask, Bitget, Binance, Trust, Rainbow and more', 'wallet', true],
     ['passkey', 'Passkey smart wallet', 'Face ID or fingerprint, no extension', 'finger', true],
     ['coinbase', 'Coinbase Wallet', 'Connect with the Coinbase app or extension', 'lock'],
-    ['browser', 'Browser wallet', 'MetaMask, Rabby and other extension wallets', 'wallet'],
+    ['browser', 'Browser extension', 'MetaMask, Rabby and other extensions on a laptop', 'wallet'],
     ['walletconnect', 'WalletConnect', 'Scan with a mobile wallet', 'sparkle'],
   ];
   const [addrOpen, setAddrOpen] = useState(false);
