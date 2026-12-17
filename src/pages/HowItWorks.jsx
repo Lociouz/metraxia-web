@@ -4,9 +4,9 @@ import { CHECK_COUNT } from '../checks.js';
 
 const STEPS = [
   ['doc', 'Write your mandate', 'Say your rules in plain English. Metraxia shows them back as structured rules, and nothing is active until you confirm.'],
-  ['sparkle', 'Agent proposes', 'It researches the market, proposes trades with a reason, and rebalances on your schedule.'],
-  ['shieldCheck', 'Engine checks', `Plain code, not the AI model, runs ${CHECK_COUNT} checks. Block always wins, and it fails closed.`],
-  ['doc', 'Signed receipt', 'Approved trades run through your smart account. Every decision gets a signed record you can verify.'],
+  ['sparkle', 'Agent proposes', 'It reads your wallet and live prices, then proposes small trades toward your target mix, each with a reason.'],
+  ['shieldCheck', 'Safety checks', `Plain code, not an AI model, runs ${CHECK_COUNT} checks. Block always wins, and it fails closed.`],
+  ['doc', 'You approve, signed receipt', 'You approve each swap in your own wallet. Every decision gets a signed receipt you can verify.'],
 ];
 const CHECKS = [
   ['check', 'Real tokens only', 'Trades only use token addresses you allowed'],
@@ -17,9 +17,9 @@ const CHECKS = [
   ['drop', 'Pool depth', 'Order size is checked against liquidity and slippage'],
 ];
 const CONTROL = [
-  ['pulse', 'Your signature on big trades', 'Over-limit trades wait for you, tied to that exact trade'],
+  ['pulse', 'Your approval on every swap', 'Nothing is swapped until you approve that exact trade'],
   ['x', 'The agent cannot approve itself', 'It can propose, but never sign or release a trade'],
-  ['clock', 'Silence means no', 'An approval nobody answers expires as a block'],
+  ['clock', 'Silence means no', 'A suggestion nobody answers expires and nothing trades'],
   ['power', 'One tap kill switch', 'Halt all trading at any time'],
 ];
 
@@ -37,13 +37,13 @@ export default function HowItWorks() {
       </div>
       <div className="row how-grid">
         <div className="card">
-          <h2>What the engine checks</h2>
+          <h2>What it checks</h2>
           <div className="checks-grid">
             {CHECKS.map(([icon, title, text]) => (
               <div key={title} className="check"><span className="ico"><Icon name={icon} size={22} /></span><div><h4>{title}</h4><p>{text}</p></div></div>
             ))}
           </div>
-          <p className="muted" style={{ marginTop: 12, fontSize: 14 }}>Every trade runs all {CHECK_COUNT} checks. <Link to="/safety" style={{ textDecoration: 'underline' }}>See the full list</Link></p>
+          <p className="muted" style={{ marginTop: 12, fontSize: 14 }}>Every trade goes through all {CHECK_COUNT} checks. Each one runs or is marked as not applicable. <Link to="/safety" style={{ textDecoration: 'underline' }}>See the full list</Link></p>
         </div>
         <div className="card control">
           <h2>You stay in control</h2>
