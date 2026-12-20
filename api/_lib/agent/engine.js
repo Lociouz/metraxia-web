@@ -34,6 +34,39 @@ export function secondSourceGuard({ token, state, now }) {
   return { id: 'second_source', status: 'pass', data: { bps } };
 }
 
+const KELDRIN_ASK = {
+  identity_stale: "Keldrin could not confirm this token's identity today.",
+  identity_not_checked: "Keldrin could not confirm this token's identity today.",
+  corporate_action_within_window: 'A corporate action, such as a dividend, is expected within 7 days, so the value per token may change.',
+  corporate_action_announced_undated: 'The issuer announced a corporate action with no date. It may apply at any time.',
+  corporate_action_overdue: 'A declared corporate action is overdue, so prices from the current multiplier may be out of date.',
+  corporate_actions_unknown: 'Keldrin could not establish whether a corporate action is coming.',
+  multiplier_not_current: 'The multiplier on record looks out of date.',
+  nav_unexpectedly_stale: 'The reference price looks out of date.',
+  nav_stale_extended_hours: 'The reference price has been quiet longer than usual.',
+  gap_over_threshold: 'The onchain price and the reference price differ by more than 2%.',
+  thin_market: 'Liquidity is below the minimum Keldrin considers safe to read.',
+};
+const KELDRIN_BLOCK = {
+  identity_mismatch: "Keldrin says this token's onchain identity does not match Coinbase's registry.",
+  registered_not_issued: 'Keldrin says no tokens of this stock have been issued.',
+};
+
+export function keldrinGuard({ token, proposal }) {
+  const k = token?.keldrin;
+  if (!k) return { id: 'keldrin', status: 'na', why: 'no independent Keldrin check was requested' };
+  if (proposal.side !== 'buy') return { id: 'keldrin', status: 'na', why: 'selling is never held back by this check' };
+  if (k.status !== 'ok') return { id: 'keldrin', status: 'escalate', unchecked: true, code: 'KELDRIN_UNCHECKED', why: 'Keldrin did not answer', message: 'Keldrin could not check this token right now, so it is your decision.', retry: 'later' };
+  const rows = k.checks ?? [];
+  const failed = rows.filter((c) => c[1] === 'fail');
+  if (failed.length) return { id: 'keldrin', status: 'block', code: 'KELDRIN_BLOCK', message: failed.map((c) => KELDRIN_BLOCK[c[2]] ?? `Keldrin reports a failed check: ${c[0]}.`).join(' '), retry: 'later' };
+  const asks = rows.filter((c) => KELDRIN_ASK[c[2]]);
+  if (asks.length) return { id: 'keldrin', status: 'escalate', code: 'KELDRIN_REVIEW', message: [...new Set(asks.map((c) => KELDRIN_ASK[c[2]]))].join(' '), retry: 'later' };
+  const unknown = rows.filter((c) => c[1] === 'unknown').map((c) => c[0]);
+  if (unknown.length) return { id: 'keldrin', status: 'escalate', unchecked: true, code: 'KELDRIN_UNCHECKED', why: 'Keldrin could not establish: ' + unknown.join(', '), message: 'Keldrin could not establish part of this check, so it is your decision.', retry: 'later' };
+  return { id: 'keldrin', status: 'pass', data: { overall: k.overall } };
+}
+
 /**
  * Pure evaluation. No side effects, no model call.
  * Block always beats escalate, escalate beats approve. Any check that errors blocks.
@@ -66,7 +99,7 @@ export function evaluate({ mandate, proposal, state, halted = false, approvalGra
       results.push({ id: c.id, status: 'error', code: 'ENGINE_ERROR', message: `The "${c.id}" check failed to run (${e.message}). Failing closed.`, retry: 'later' });
     }
   }
-  const all = [...results, secondSourceGuard(ctx)];
+  const all = [...results, secondSourceGuard(ctx), keldrinGuard(ctx)];
   const blocking = all.filter((r) => r.status === 'block' || r.status === 'error');
   const escalating = all.filter((r) => r.status === 'escalate');
   const verdict = blocking.length ? 'block' : escalating.length ? 'escalate' : 'approve';
@@ -75,14 +108,14 @@ export function evaluate({ mandate, proposal, state, halted = false, approvalGra
     check: r.id, code: r.code, message: r.message, retry: r.retry, retryAfterMs: r.retryAfterMs, suggestion: r.suggestion, data: r.data,
   }));
   const coverage = {
-    ran: all.filter((r) => ['pass', 'block', 'escalate'].includes(r.status)).map((r) => r.id),
-    notRun: all.filter((r) => ['skipped', 'error'].includes(r.status)).map((r) => ({ id: r.id, why: r.why ?? r.message })),
+    ran: all.filter((r) => ['pass', 'block', 'escalate'].includes(r.status) && !r.unchecked).map((r) => r.id),
+    notRun: all.filter((r) => ['skipped', 'error'].includes(r.status) || r.unchecked).map((r) => ({ id: r.id, why: r.why ?? r.message })),
     notApplicable: all.filter((r) => r.status === 'na').map((r) => ({ id: r.id, why: r.why })),
   };
   const t = ctx.token;
   const inputs = {
     marketOpen: !!state.marketOpen,
-    token: t ? { symbol: t.symbol, multiplier: t.multiplier, refPrice: t.refPrice, refUpdatedAt: t.refUpdatedAt, dexPrice: t.dexPrice, poolDepthUsd: t.poolDepthUsd, secondPrice: t.second?.status === 'ok' ? t.second.price : null, jury: t.jury ?? null } : null,
+    token: t ? { symbol: t.symbol, multiplier: t.multiplier, refPrice: t.refPrice, refUpdatedAt: t.refUpdatedAt, dexPrice: t.dexPrice, poolDepthUsd: t.poolDepthUsd, secondPrice: t.second?.status === 'ok' ? t.second.price : null, jury: t.jury ?? null, keldrin: t.keldrin ?? null } : null,
     portfolioTotalUsd: Math.round(totalValue(state) * 100) / 100,
     positionValueUsd: Math.round(positionValue(state, addr) * 100) / 100,
     cashUsd: state.portfolio?.cashUsd,
