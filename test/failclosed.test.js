@@ -73,3 +73,25 @@ test('an unanswered second source is reported, not guessed', () => {
   assert.equal(d.verdict, 'approve');
   assert.ok(d.coverage.notRun.some((x) => x.id === 'second_source'));
 });
+
+const keldrinRow = (id, result, code) => [id, result, code];
+
+test('a Keldrin failure blocks a buy', () => {
+  const d = run({ keldrin: { status: 'ok', overall: 'verification_failed', checks: [keldrinRow('identity', 'fail', 'identity_mismatch')] } });
+  assert.equal(d.verdict, 'block');
+  assert.ok(codes(d).includes('KELDRIN_BLOCK'));
+});
+
+test('a Keldrin review item asks the owner', () => {
+  const d = run({ keldrin: { status: 'ok', overall: 'review_required', checks: [keldrinRow('corporate_action', 'review', 'corporate_action_within_window')] } });
+  assert.equal(d.verdict, 'escalate');
+  assert.ok(codes(d).includes('KELDRIN_REVIEW'));
+});
+
+test('Keldrin being unreachable asks the owner and is listed as not run', () => {
+  const d = run({ keldrin: { status: 'error' } });
+  assert.equal(d.verdict, 'escalate');
+  assert.ok(codes(d).includes('KELDRIN_UNCHECKED'));
+  assert.ok(d.coverage.notRun.some((x) => x.id === 'keldrin'));
+  assert.ok(!d.coverage.ran.includes('keldrin'));
+});
