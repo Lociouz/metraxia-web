@@ -211,6 +211,22 @@ async function observe(req, res) {
   }
 }
 
+async function evidence(req, res) {
+  res.setHeader('access-control-allow-origin', '*');
+  const hash = String(req.query?.hash ?? '');
+  if (!/^[0-9a-f]{64}$/.test(hash)) return fail(res, 400, 'bad hash');
+  try {
+    const { redis } = await import('./_lib/store.js');
+    const text = await redis(['GET', `mx:kld:${hash}`]);
+    if (!text) return fail(res, 404, 'This copy is no longer stored. Evidence copies are kept for 30 days.');
+    res.setHeader('cache-control', 'public, max-age=86400, immutable');
+    res.setHeader('content-type', 'application/json');
+    return res.status(200).send(text);
+  } catch (e) {
+    return fail(res, 502, String(e.message || e));
+  }
+}
+
 async function juryNow(req, res) {
   res.setHeader('access-control-allow-origin', '*');
   res.setHeader('cache-control', 's-maxage=30, stale-while-revalidate=60');
@@ -287,6 +303,13 @@ async function smoke(req, res) {
     if (s.status !== 'ok') throw new Error('Finnhub did not answer');
     return `AAPL ${s.price}`;
   });
+  await test('Keldrin asset check', async () => {
+    const a = stocks.find((s) => s.address)?.address;
+    const { keldrinCheck } = await import('./_lib/keldrin.js');
+    const k = await keldrinCheck(a, { now: Date.now() + 25000 });
+    if (k.status !== 'ok') throw new Error('Keldrin did not answer');
+    return `${k.overall}, ${k.counts?.pass ?? 0} passed, ${k.counts?.review ?? 0} to review`;
+  });
   await test('Storage read and write', async () => {
     const { redis } = await import('./_lib/store.js');
     await redis(['SET', 'mx:smoke', 'ok', 'EX', '60']);
@@ -347,6 +370,7 @@ export default async function handler(req, res) {
   if (op === 'verify') return verifyReceipt(req, res);
   if (op === 'replay') return replay(req, res);
   if (op === 'jury') return juryNow(req, res);
+  if (op === 'evidence') return evidence(req, res);
   if (op === 'jurystats') return juryStats(req, res);
   if (op === 'smoke') return smoke(req, res);
   return fail(res, 404, 'not found');
