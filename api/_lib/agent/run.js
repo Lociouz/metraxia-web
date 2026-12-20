@@ -17,6 +17,7 @@ import { explainDecision } from '../bankr.js';
 import { proposeSellRule } from './sellrules.js';
 import { sendAlert } from '../notify.js';
 import { secondPrice } from '../second.js';
+import { keldrinCheck } from '../keldrin.js';
 
 /**
  * The Metraxia agent, running on the server. One pass looks at every wallet that has a signed
@@ -116,8 +117,8 @@ function nextProposal({ state, mandate, now, cfg, muted }) {
 async function withSecond(state, tokenAddr, ticker, now) {
   const t = state.tokens?.[tokenAddr];
   if (!t) return state;
-  const second = await secondPrice(ticker, now);
-  return { ...state, tokens: { ...state.tokens, [tokenAddr]: { ...t, second, jury: juryFor({ regime: regimeAt(now), now, token: t, second }) } } };
+  const [second, keldrin] = await Promise.all([secondPrice(ticker, now), keldrinCheck(tokenAddr, { now })]);
+  return { ...state, tokens: { ...state.tokens, [tokenAddr]: { ...t, second, keldrin, jury: juryFor({ regime: regimeAt(now), now, token: t, second }) } } };
 }
 
 async function runOne(addr, ctx) {
