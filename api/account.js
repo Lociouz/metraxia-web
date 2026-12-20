@@ -287,10 +287,11 @@ async function smoke(req, res) {
     return `${n} stocks with a pool price`;
   });
   await test('Pool candles at minute size', async () => {
-    const a = stocks.find((s) => s.address)?.address;
-    const priced = await market.fetchPriced([a]);
-    const pool = priced[a]?.poolAddress;
-    if (!pool) throw new Error('no pool found');
+    const addrs = stocks.filter((s) => s.address).map((s) => s.address);
+    const priced = await market.fetchPriced(addrs);
+    const a = addrs.find((x) => priced[x]?.poolAddress);
+    const pool = a ? priced[a].poolAddress : '';
+    if (!pool) throw new Error(`no pool found (${Object.keys(priced).length} priced)`);
     const j = await market.getJson(`https://api.geckoterminal.com/api/v2/networks/base/pools/${pool}/ohlcv/minute?aggregate=1&limit=5&include_empty_intervals=true`);
     const n = j.data?.attributes?.ohlcv_list?.length ?? 0;
     if (!n) throw new Error('no candles returned');
