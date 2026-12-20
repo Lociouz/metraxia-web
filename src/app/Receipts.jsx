@@ -37,6 +37,12 @@ export const readChecks = (r) => {
   for (const x of r.coverage?.notRun ?? []) why[x.id] = 'Skipped: ' + x.why;
   return r.checks.map((c, i) => { const out = readCheck(c, i); return why[c?.id] ? { ...out, msg: why[c.id] } : out; });
 };
+const keldrinLine = (r) => {
+  const k = r.inputs?.token?.keldrin;
+  if (!k || k.status !== 'ok') return '';
+  const c = k.counts || {};
+  return `Keldrin check: ${String(k.overall || '').replace(/_/g, ' ')}. ${c.pass ?? 0} passed, ${c.review ?? 0} to review, ${c.fail ?? 0} failed, ${c.unknown ?? 0} unknown. Evidence ${String(k.digest || '').slice(0, 12)}…`;
+};
 const coverageLine = (r) => {
   const c = r.coverage;
   if (!c) return '';
@@ -119,7 +125,7 @@ function Compact({ items, all, open, setOpen }) {
         </div>
         {checks.length > 0 ? (
           <>
-            <div className="rx-clab"><span>CHECKS, IN ORDER</span><em>{coverageLine(r) || summaryOf(checks)}</em></div>
+            <div className="rx-clab"><span>CHECKS, IN ORDER</span><em>{coverageLine(r) || summaryOf(checks)}{r.inputs?.token?.keldrin?.status === 'ok' ? ' · Keldrin: ' + String(r.inputs.token.keldrin.overall || '').replace(/_/g, ' ') : ''}</em></div>
             <ul className="rx-cgrid">
               {checks.map((c) => (
                 <li key={c.key}>
@@ -199,6 +205,7 @@ function PhoneDetail({ it, all, onClose }) {
         <div className="rx-box">
           <h4>Checks, in order</h4>
           <p className="rx-fine">{coverageLine(r) || summaryOf(checks)}</p>
+          {keldrinLine(r) && <p className="rx-fine">{keldrinLine(r)}</p>}
           <ul className="rx-checks">
             {checks.map((c) => (
               <li key={c.key} className={c.res}><i /><span>{c.name}{c.msg ? <small>{c.msg}</small> : null}</span><em>{c.res === 'pass' ? 'Passed' : c.res === 'fail' ? 'Failed' : c.res === 'ask' ? 'Asked you' : '—'}</em></li>
