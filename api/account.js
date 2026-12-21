@@ -274,6 +274,21 @@ async function smoke(req, res) {
     catch (e) { results.push({ name, pass: false, detail: String((e && e.message) || e) }); }
   };
   const market = await import('./_lib/market.js');
+  await test('Pool candles at minute size', async () => {
+    const tokens = await market.loadTokens(globalThis.fetch);
+    const addrs = market.pickWatchlist(tokens).map((w) => String(w.token.contract_address).toLowerCase());
+    let priced = await market.fetchPriced(addrs);
+    if (!Object.keys(priced).length) {
+      await new Promise((r) => setTimeout(r, 2500));
+      priced = await market.fetchPriced(addrs);
+    }
+    const a = addrs.find((x) => priced[x]?.poolAddress);
+    if (!a) throw new Error(`no pool found (${Object.keys(priced).length} priced). GeckoTerminal may be limiting this host.`);
+    const j = await market.getJson(`https://api.geckoterminal.com/api/v2/networks/base/pools/${priced[a].poolAddress}/ohlcv/minute?aggregate=1&limit=5&include_empty_intervals=true`);
+    const n = j.data?.attributes?.ohlcv_list?.length ?? 0;
+    if (!n) throw new Error('no candles returned');
+    return `${n} candles`;
+  });
   let stocks = [];
   await test('Base tokenized stocks list', async () => {
     stocks = (await market.loadStocks(globalThis.fetch, Date.now())).stocks ?? [];
@@ -285,17 +300,6 @@ async function smoke(req, res) {
     const n = stocks.filter((s) => s.dexPrice > 0).length;
     if (n < 5) throw new Error(`only ${n} stocks have a pool price`);
     return `${n} stocks with a pool price`;
-  });
-  await test('Pool candles at minute size', async () => {
-    const addrs = stocks.filter((s) => s.address).map((s) => s.address);
-    const priced = await market.fetchPriced(addrs);
-    const a = addrs.find((x) => priced[x]?.poolAddress);
-    const pool = a ? priced[a].poolAddress : '';
-    if (!pool) throw new Error(`no pool found (${Object.keys(priced).length} priced)`);
-    const j = await market.getJson(`https://api.geckoterminal.com/api/v2/networks/base/pools/${pool}/ohlcv/minute?aggregate=1&limit=5&include_empty_intervals=true`);
-    const n = j.data?.attributes?.ohlcv_list?.length ?? 0;
-    if (!n) throw new Error('no candles returned');
-    return `${n} candles`;
   });
   await test('Second price source (Finnhub)', async () => {
     if (!process.env.FINNHUB_API_KEY) return 'not set up (optional)';
