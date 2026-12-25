@@ -1,6 +1,7 @@
 import { positionValue } from './checks.js';
 
 const RE_PROPOSE_MS = 30 * 60 * 1000;
+const MIN_SELL_USD = 0.25;
 
 /**
  * The owner's price rules ("Sell all AAPL when its price falls to $140"). Pure and deterministic.
@@ -27,7 +28,7 @@ export function proposeSellRule({ state, mandate, rows, sellState = {}, now }) {
     if (!fires || proposal) continue;
     const pct = r.qty.type === 'all' ? 99 : r.qty.pct; // "all" keeps a 1% margin so the swap never asks for more than the balance
     const amountUsd = Math.floor(value * pct) / 100;
-    if (!(amountUsd >= 1)) continue;
+    if (!(amountUsd >= MIN_SELL_USD)) continue;
     next[id] = st ? { ...st, at: now } : { baseUnits: row.units, at: now };
     const what = r.qty.type === 'all' ? 'all of your holding' : `${r.qty.pct}% of your holding`;
     proposal = {
@@ -36,7 +37,7 @@ export function proposeSellRule({ state, mandate, rows, sellState = {}, now }) {
       token: r.address,
       amountUsd,
       kind: 'discretionary',
-      rationale: `Your ${r.side === 'stop' ? 'stop-loss' : 'take-profit'} rule fired: ${r.symbol} is at $${price.toFixed(2)}, ${r.side === 'stop' ? 'at or below' : 'at or above'} your $${r.priceUsd}. I propose selling ${what}, about $${amountUsd}.`,
+      rationale: `Your ${r.side === 'stop' ? 'stop-loss' : 'take-profit'} rule fired: ${r.symbol} is at $${price.toFixed(2)}, ${r.side === 'stop' ? 'at or below' : 'at or above'} your $${r.priceUsd}. I propose selling ${what}, about $${amountUsd.toFixed(2)}.`,
     };
   }
   return { proposal, sellState: next };
