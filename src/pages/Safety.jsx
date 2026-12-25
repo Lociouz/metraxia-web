@@ -42,6 +42,22 @@ function PriceJury() {
   );
 }
 
+function KeldrinCard() {
+  return (
+    <div className="card" id="keldrin">
+      <h2>Independent check by keldrin</h2>
+      <p className="muted" style={{ fontSize: 14, lineHeight: 1.45 }}>Before each buy proposal, Metraxia asks keldrin's Asset Check about the token. keldrin provides data checks with evidence. It does not approve trades.</p>
+      <div className="kv">
+        <div><span>Token</span><b>Identity and issuance</b></div>
+        <div><span>Price</span><b>NAV, freshness, DEX price</b></div>
+        <div><span>Market</span><b>Session, liquidity, price gap</b></div>
+        <div><span>Upcoming</span><b>Dividends and multiplier</b></div>
+      </div>
+      <p className="muted" style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>A failed check blocks the buy. A coming dividend or any review item asks you first. If keldrin cannot check, you decide. Selling is never held back. The answer and its evidence are saved in your signed receipt. This is evidence, not a safety guarantee. <a href="https://usekeldrin.co/docs" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>keldrin docs</a></p>
+    </div>
+  );
+}
+
 export default function Safety() {
   return (
     <>
@@ -70,7 +86,7 @@ export default function Safety() {
           <p className="muted" style={{ marginTop: 12, fontSize: 14, lineHeight: 1.45 }}>Open any receipt in the app and tap Verify to check its signature.</p>
         </div>
       </div>
-      <div className="row s-wide"><PriceJury /></div>
+      <div className="row s-wide"><KeldrinCard /><PriceJury /></div>
       <div className="legal">
         <div className="card" id="privacy"><h3>Privacy policy</h3><p>What we store and who else is involved. Metraxia never asks for your seed phrase or private keys. <Link to="/legal" style={{ textDecoration: 'underline' }}>Read it</Link></p></div>
         <div className="card" id="terms"><h3>Terms</h3><p>Tokenized stocks on Base are not available to US persons. Trading stays blocked until you confirm your region. <Link to="/legal" style={{ textDecoration: 'underline' }}>Read the terms</Link></p></div>
