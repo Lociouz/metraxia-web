@@ -165,7 +165,7 @@ async function profileDelete(req, res) {
   try {
     const raw = await redis(['GET', `mx:notify:${owner}`]);
     if (raw) { try { await redis(['DEL', `mx:tgchat:${JSON.parse(raw).chatId}`]); } catch { /* ignore */ } }
-    for (const k of ['mandate', 'agent', 'head', 'rcpt', 'halt', 'notify', 'lock']) await redis(['DEL', `mx:${k}:${owner}`]);
+    for (const k of ['mandate', 'agent', 'head', 'rcpt', 'halt', 'notify', 'lock', 'allow']) await redis(['DEL', `mx:${k}:${owner}`]);
     return res.status(200).json({ ok: true });
   } catch (e) {
     return fail(res, 502, 'Could not delete: ' + String(e.message || e));
@@ -378,5 +378,9 @@ export default async function handler(req, res) {
   if (op === 'evidence') return evidence(req, res);
   if (op === 'jurystats') return juryStats(req, res);
   if (op === 'smoke') return smoke(req, res);
+  if (op === 'partner') {
+    const mod = await import('./_lib/partner.js');
+    return mod.partner(req, res);
+  }
   return fail(res, 404, 'not found');
 }
