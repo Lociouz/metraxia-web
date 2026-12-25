@@ -280,7 +280,8 @@ export async function runAgent({ only = null, throttleMs = 0 } = {}) {
   return { ok: true, at: now, marketOpen: ctx.marketOpen, wallets: results.length, results };
 }
 
-export async function observeTrade({ address, side, ticker, amountUsd }) {
+/** Loads one wallet's signed mandate, balances and live data, ready for one trade to be evaluated. Saves nothing. */
+export async function prepareTrade({ address, ticker }) {
   const addr = String(address).toLowerCase();
   const rec = await getJ(mandateKey(addr));
   if (!rec) throw new Error('Sign your mandate first.');
@@ -304,6 +305,11 @@ export async function observeTrade({ address, side, ticker, amountUsd }) {
   });
   const state = await withSecond(state0, stock.address, stock.ticker, now);
   const haltRec = await getJ(`mx:halt:${addr}`);
-  const d = evaluate({ mandate, proposal: { id: 'observe', side, token: stock.address, amountUsd }, state, halted: Boolean(haltRec && haltRec.halted) });
+  return { now, stock, mandate, state, halted: Boolean(haltRec && haltRec.halted) };
+}
+
+export async function observeTrade({ address, side, ticker, amountUsd }) {
+  const { mandate, stock, state, halted } = await prepareTrade({ address, ticker });
+  const d = evaluate({ mandate, proposal: { id: 'observe', side, token: stock.address, amountUsd }, state, halted });
   return { verdict: d.verdict, reasons: d.reasons.map((r) => r.message), coverage: d.coverage };
 }
