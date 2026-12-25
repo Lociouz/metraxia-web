@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metraxia partner test</title>
+<style>
+:root { --bg: white; --text: #222; --box: #f4f1f0; --accent: #4a0d22; --on: #ffc7a1; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: black; --text: #eee; --box: #1c1418; --accent: #ffc7a1; --on: #4a0d22; color-scheme: dark; } }
+body { margin: 0; padding: 16px; font: 16px system-ui, sans-serif; background: var(--bg); color: var(--text); }
+input, select, button { box-sizing: border-box; width: 100%; margin: 6px 0; padding: 12px; font: inherit; border-radius: 10px; border: 1px solid var(--accent); background: var(--box); color: var(--text); }
+button { background: var(--accent); color: var(--on); font-weight: 600; }
+pre { white-space: pre-wrap; word-break: break-all; background: var(--box); padding: 12px; border-radius: 10px; }
+</style>
+</head>
+<body>
+<h2>Partner API test</h2>
+<input id="partner" placeholder="Partner name, for example test-partner">
+<input id="key" placeholder="Partner key (starts with mxp_)">
+<button id="allow">1. Allow this partner (wallet signs)</button>
+<select id="side"><option>buy</option><option>sell</option></select>
+<input id="ticker" value="AAPL">
+<input id="amount" value="1" inputmode="decimal">
+<button id="check">2. Check a trade</button>
+<button id="verify">3. Verify the receipt</button>
+<button id="revoke">4. Remove this partner (wallet signs)</button>
+<pre id="out">Open this page inside the MetaMask browser.</pre>
+<script>
+const $ = (id) => document.getElementById(id);
+const show = (x) => { $('out').textContent = typeof x === 'string' ? x : JSON.stringify(x, null, 2); };
+let wallet = '';
+let receipt = null;
+
+async function connect() {
+  if (!window.ethereum) throw new Error('No wallet found. Open this page inside the MetaMask browser.');
+  const list = await window.ethereum.request({ method: 'eth_requestAccounts' });
+  wallet = list[0];
+  return wallet;
+}
+
+async function post(path, body, key) {
+  const headers = { 'content-type': 'application/json' };
+  if (key) headers.authorization = 'Bearer ' + key;
+  const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  return res.json();
+}
+
+async function consent(word) {
+  await connect();
+  const partnerId = $('partner').value.trim();
+  const message = 'Metraxia ' + word + '-' + partnerId + '\nOwner: ' + wallet + '\nTime: ' + new Date().toISOString();
+  const hex = '0x' + Array.from(new TextEncoder().encode(message), (b) => b.toString(16).padStart(2, '0')).join('');
+  const signature = await window.ethereum.request({ method: 'personal_sign', params: [hex, wallet] });
+  show(await post('/api/v1/' + word, { address: wallet, partnerId, message, signature }));
+}
+
+async function check() {
+  await connect();
+  const out = await post('/api/v1/check', { wallet, side: $('side').value, ticker: $('ticker').value.trim(), amountUsd: Number($('amount').value) }, $('key').value.trim());
+  receipt = out.receipt || null;
+  show(out);
+}
+
+async function verify() {
+  if (!receipt) throw new Error('Check a trade first.');
+  show(await post('/api/v1/verify', { receipt }));
+}
+
+const run = (fn) => async () => { show('Working...'); try { await fn(); } catch (e) { show(String(e.message || e)); } };
+$('allow').onclick = run(() => consent('allow'));
+$('revoke').onclick = run(() => consent('revoke'));
+$('check').onclick = run(check);
+$('verify').onclick = run(verify);
+</script>
+</body>
+</html>
