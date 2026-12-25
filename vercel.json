@@ -1,5 +1,7 @@
 {
   "rewrites": [
+    { "source": "/api/v1/verify", "destination": "/api/account?op=verify" },
+    { "source": "/api/v1/:action", "destination": "/api/account?op=partner&action=:action" },
     { "source": "/api/halt", "destination": "/api/account?op=halt" },
     { "source": "/api/notify", "destination": "/api/account?op=notify" },
     { "source": "/api/telegram", "destination": "/api/account?op=telegram" },
