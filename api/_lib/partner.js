@@ -19,15 +19,19 @@ function isAdmin(req) {
   return Boolean(need) && String(req.query?.admin ?? '') === need;
 }
 
+// The last few keys stay valid, so a browser loading the key link twice cannot cancel the key on screen.
+const KEYS_KEPT = 5;
+const hashList = (raw) => (!raw ? [] : raw.startsWith('[') ? parse(raw) ?? [] : [raw]);
+
 async function newKey(req, res, redis) {
   if (!isAdmin(req)) return fail(res, 401, 'admin key required');
   const partner = String(req.query?.partner ?? '');
   if (!PARTNER.test(partner)) return fail(res, 400, 'partner must be small letters and hyphens only');
-  const old = await redis(['GET', `mx:pkeyof:${partner}`]);
-  if (old) await redis(['DEL', `mx:pkey:${old}`]);
   const key = 'mxp_' + randomBytes(24).toString('hex');
+  const hashes = [...hashList(await redis(['GET', `mx:pkeyof:${partner}`])), sha(key)];
   await redis(['SET', `mx:pkey:${sha(key)}`, partner]);
-  await redis(['SET', `mx:pkeyof:${partner}`, sha(key)]);
+  while (hashes.length > KEYS_KEPT) await redis(['DEL', `mx:pkey:${hashes.shift()}`]);
+  await redis(['SET', `mx:pkeyof:${partner}`, JSON.stringify(hashes)]);
   return res.status(200).json({ ok: true, partner, key, note: 'Copy this key now. It is not shown again.' });
 }
 
@@ -35,10 +39,10 @@ async function dropKey(req, res, redis) {
   if (!isAdmin(req)) return fail(res, 401, 'admin key required');
   const partner = String(req.query?.partner ?? '');
   if (!PARTNER.test(partner)) return fail(res, 400, 'bad partner');
-  const old = await redis(['GET', `mx:pkeyof:${partner}`]);
-  if (old) await redis(['DEL', `mx:pkey:${old}`]);
+  const hashes = hashList(await redis(['GET', `mx:pkeyof:${partner}`]));
+  for (const h of hashes) await redis(['DEL', `mx:pkey:${h}`]);
   await redis(['DEL', `mx:pkeyof:${partner}`]);
-  return res.status(200).json({ ok: true, partner, removed: Boolean(old) });
+  return res.status(200).json({ ok: true, partner, removed: hashes.length > 0 });
 }
 
 async function partnerFrom(req, redis) {
