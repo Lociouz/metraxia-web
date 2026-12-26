@@ -42,8 +42,14 @@ async function dropKey(req, res, redis) {
 }
 
 async function partnerFrom(req, redis) {
-  const m = /^Bearer (mxp_[0-9a-f]{48})$/.exec(String(req.headers?.authorization ?? ''));
-  return m ? redis(['GET', `mx:pkey:${sha(m[1])}`]) : null;
+  const header = String(req.headers?.authorization ?? '');
+  if (!header) return { problem: 'No key reached the server.' };
+  const at = header.toLowerCase().indexOf('mxp_');
+  if (at < 0) return { problem: 'The key must start with mxp_.' };
+  const hex = (/^[0-9a-f]*/.exec(header.slice(at + 4).toLowerCase()) || [''])[0];
+  if (hex.length !== 48) return { problem: `The key is not whole: ${hex.length} characters after mxp_, it needs 48.` };
+  const id = await redis(['GET', `mx:pkey:${sha('mxp_' + hex)}`]);
+  return id ? { id } : { problem: 'The key is whole, but the server has no partner for it.' };
 }
 
 async function overLimit(redis, partner, now) {
@@ -164,8 +170,8 @@ export async function partner(req, res) {
     if (action === 'allow') return await consent(req, res, redis, true);
     if (action === 'revoke') return await consent(req, res, redis, false);
     if (action !== 'check' && action !== 'receipt') return fail(res, 404, 'not found');
-    const id = await partnerFrom(req, redis);
-    if (!id) return fail(res, 401, 'partner key required');
+    const { id, problem } = await partnerFrom(req, redis);
+    if (!id) return fail(res, 401, problem);
     if (await overLimit(redis, id, Date.now())) return fail(res, 429, 'Rate limit reached. Try again later.');
     if (action === 'check') return await check(req, res, redis, id);
     return await getReceipt(req, res, redis, id);
