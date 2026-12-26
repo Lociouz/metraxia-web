@@ -1,9 +1,29 @@
 // Real market data for the app. Sources:
 //  - Base Tokenized Stocks API (reference price, multiplier, address)
 //  - GeckoTerminal (onchain price, 24h change, hourly trend, large trades) for Base
+import { redis, storeConfigured } from './store.js';
+
 const CB = process.env.UPSTREAM_URL || 'https://api.coinbase.com/v1/tokenized-stocks';
 const GT = 'https://api.geckoterminal.com/api/v2/networks/base';
 export const WATCH = ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'GOOGL', 'AMZN'];
+
+// The last good pool data is saved, so one refused request does not leave a price missing.
+const SAVED_KEY = 'mx:market';
+const POOL_MAX_AGE_MS = 2 * 60 * 1000;
+const TREND_MAX_AGE_MS = 10 * 60 * 1000;
+
+async function readSaved() {
+  const empty = { pools: {}, trends: {} };
+  if (!storeConfigured()) return empty;
+  try { return { ...empty, ...JSON.parse((await redis(['GET', SAVED_KEY])) || '{}') }; }
+  catch { return empty; }
+}
+
+async function writeSaved(saved) {
+  if (!storeConfigured()) return;
+  try { await redis(['SET', SAVED_KEY, JSON.stringify(saved)]); }
+  catch { /* saving is only a backup */ }
+}
 
 const num = (v) => {
   if (v === undefined || v === null || v === '') return undefined;
@@ -102,7 +122,12 @@ export async function loadStocks(fetchImpl = globalThis.fetch, nowMs = Date.now(
   if (!watch.length) return { marketOpen: market.open, nextOpenLabel: market.nextOpenLabel, stocks: [], note: 'No watchlist tokens found in the Tokenized Stocks API' };
 
   const addrs = watch.map((w) => String(w.token.contract_address).toLowerCase());
+  const saved = await readSaved();
   const priced = await fetchPriced(addrs, fetchImpl);
+  for (const a of addrs) {
+    if (priced[a]?.dexPrice !== undefined && priced[a]?.liquidityUsd !== undefined) saved.pools[a] = { at: nowMs, v: priced[a] };
+    else if (saved.pools[a] && nowMs - saved.pools[a].at < POOL_MAX_AGE_MS) priced[a] = saved.pools[a].v;
+  }
 
   const closes = async (pa, path) => {
     const j = await getJson(`${GT}/pools/${pa}/ohlcv/${path}`, fetchImpl);
@@ -110,17 +135,21 @@ export async function loadStocks(fetchImpl = globalThis.fetch, nowMs = Date.now(
     return [...list].sort((x, y) => x[0] - y[0]).map((c) => c[4]).filter((v) => Number.isFinite(v));
   };
   const trends = await Promise.all(addrs.map(async (a) => {
+    const old = saved.trends[a];
+    if (old && nowMs - old.at < TREND_MAX_AGE_MS) return old.v;
     const pa = priced[a]?.poolAddress;
-    if (!pa) return [];
+    if (!pa) return old?.v ?? [];
     try {
       // Hourly closes with empty hours filled in, so quiet pools still draw a line.
       let pts = await closes(pa, 'hour?aggregate=1&limit=48&include_empty_intervals=true');
       if (pts.length < 2) pts = await closes(pa, 'day?aggregate=1&limit=14&include_empty_intervals=true');
+      saved.trends[a] = { at: nowMs, v: pts };
       return pts;
     } catch {
-      return [];
+      return old?.v ?? [];
     }
   }));
+  await writeSaved(saved);
 
   const stocks = watch.map((w, i) => {
     const t = w.token;
