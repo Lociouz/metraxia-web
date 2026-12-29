@@ -8,7 +8,7 @@
 :root { --bg: white; --text: #222; --box: #f4f1f0; --accent: #4a0d22; --on: #ffc7a1; color-scheme: light; }
 @media (prefers-color-scheme: dark) { :root { --bg: black; --text: #eee; --box: #1c1418; --accent: #ffc7a1; --on: #4a0d22; color-scheme: dark; } }
 body { margin: 0; padding: 16px; font: 16px system-ui, sans-serif; background: var(--bg); color: var(--text); }
-input, select, button { box-sizing: border-box; width: 100%; margin: 6px 0; padding: 12px; font: inherit; border-radius: 10px; border: 1px solid var(--accent); background: var(--box); color: var(--text); }
+input, select, textarea, button { box-sizing: border-box; width: 100%; margin: 6px 0; padding: 12px; font: inherit; border-radius: 10px; border: 1px solid var(--accent); background: var(--box); color: var(--text); }
 button { background: var(--accent); color: var(--on); font-weight: 600; }
 pre { white-space: pre-wrap; word-break: break-all; background: var(--box); padding: 12px; border-radius: 10px; }
 </style>
@@ -17,10 +17,14 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--box); padd
 <h2>Partner API test</h2>
 <input id="partner" placeholder="Partner name, for example test-partner">
 <input id="key" placeholder="Partner key (starts with mxp_)">
+<textarea id="rules" rows="6" placeholder="Only for a wallet with no Metraxia rules: paste the rules here"></textarea>
+<button id="preview">New user: read the rules back</button>
+<button id="setup">New user: sign once (saves rules and allows)</button>
 <button id="allow">1. Allow this partner (wallet signs)</button>
 <select id="side"><option>buy</option><option>sell</option></select>
 <input id="ticker" value="AAPL">
 <input id="amount" value="1" inputmode="decimal">
+<button id="warn">Market warning (no key, no wallet)</button>
 <button id="check">2. Check a trade</button>
 <button id="verify">3. Verify the receipt</button>
 <button id="revoke">4. Remove this partner (wallet signs)</button>
@@ -54,6 +58,23 @@ async function consent(word) {
   show(await post('/api/v1/' + word, { address: wallet, partnerId, message, signature }));
 }
 
+let draft = null;
+
+async function preview() {
+  await connect();
+  const body = { address: wallet, partnerId: $('partner').value.trim(), text: $('rules').value.trim() };
+  const out = await post('/api/v1/preview', body);
+  draft = out.message ? { ...body, message: out.message } : null;
+  show(out);
+}
+
+async function setup() {
+  if (!draft) throw new Error('Tap "read the rules back" first.');
+  const hex = '0x' + Array.from(new TextEncoder().encode(draft.message), (b) => b.toString(16).padStart(2, '0')).join('');
+  const signature = await window.ethereum.request({ method: 'personal_sign', params: [hex, draft.address] });
+  show(await post('/api/v1/setup', { ...draft, signature }));
+}
+
 async function check() {
   await connect();
   const out = await post('/api/v1/check', { wallet, side: $('side').value, ticker: $('ticker').value.trim(), amountUsd: Number($('amount').value) }, $('key').value.trim());
@@ -67,6 +88,9 @@ async function verify() {
 }
 
 const run = (fn) => async () => { show('Working...'); try { await fn(); } catch (e) { show(String(e.message || e)); } };
+$('warn').onclick = run(async () => { const out = await post('/api/v1/warn', { side: $('side').value, ticker: $('ticker').value.trim(), amountUsd: Number($('amount').value) }); receipt = out.receipt || null; show(out); });
+$('preview').onclick = run(preview);
+$('setup').onclick = run(setup);
 $('allow').onclick = run(() => consent('allow'));
 $('revoke').onclick = run(() => consent('revoke'));
 $('check').onclick = run(check);
