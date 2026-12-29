@@ -4,17 +4,48 @@ Ask Metraxia whether a trade fits the limits a wallet owner has signed. You get 
 
 Base address: https://metraxia-web.vercel.app
 
+## Market warning: no setup
+
+For products where the user always decides. No key, no wallet, no rules.
+
+`POST /api/v1/warn` with `{ "side": "buy", "ticker": "AAPL", "amountUsd": 100 }` (`amountUsd` is optional).
+
+The answer has `level`, `warnings`, `notChecked` and a signed `receipt`.
+
+| Level | Meaning |
+| --- | --- |
+| CLEAR | These market checks found nothing. |
+| CAUTION | Show the warnings to the user. |
+| WARNING | A serious problem, such as a paused token or a price far from the reference. |
+| UNKNOWN | Something could not be checked. Do not show it as clear. |
+
+It looks at corporate actions and pauses, price freshness, the gap between pool and reference price, liquidity, and keldrin on buys. It does not check the user's limits or funds, and it is not advice. Limit: 10 calls a minute from one address, 30 in total.
+
+The rest of this guide is for checking trades against an owner's signed rules.
+
 ## Before you start
 
 1. Get a partner name and key from Metraxia. Keep the key on your server, never in a web page or app.
-2. The owner needs a signed mandate, made in the Metraxia app.
-3. The owner must allow your product once.
+2. Each owner either sets rules inside your app (below), or allows you if they already use Metraxia.
 
-Allowing a partner lets it see what a check returns: the reasons, the owner's cash, portfolio value and the value held in the stock checked. Tell the owner this before they sign.
+In both cases you can see what a check returns: the reasons, the owner's cash, portfolio value and the value held in the stock checked. Tell the owner this before they sign.
 
-## Allow a partner
+## A new user: set rules inside your app
 
-The owner signs this text with personal_sign (three lines, the time in ISO form, valid for 10 minutes):
+No key is needed for these two calls, so your web page can make them.
+
+1. The owner writes their rules in plain English. The rules must say how much one stock can be and when to ask them, for example "No single stock above 20%." and "Ask me before any trade above $500."
+2. Send `POST /api/v1/preview` with `{ "address", "partnerId", "text" }`. You get `readBack`, `rules` and `message`. A rule that cannot be read safely returns status 422 with the reason.
+3. Show the owner what was understood. Then they sign `message` exactly as it is, with personal_sign.
+4. Send `POST /api/v1/setup` with `{ "address", "partnerId", "text", "message", "signature" }` within 10 minutes.
+
+That one signature saves the rules, allows your product and records that the owner is eligible. You must also block users in places where tokenized stocks are not allowed.
+
+To change the rules, run the same steps again. Rules set this way are only used to check trades. Metraxia's own agent stays off until the owner signs rules in the Metraxia app.
+
+## An existing Metraxia user: allow your product
+
+If preview returns status 409, the wallet already has rules you cannot replace. Ask the owner to sign this with personal_sign (three lines, valid for 10 minutes):
 
     Metraxia allow-YOURNAME
     Owner: 0xTHEIR_WALLET
