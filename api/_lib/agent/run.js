@@ -132,6 +132,8 @@ async function runOne(addr, ctx) {
 
     const rec = await getJ(mandateKey(addr));
     if (!rec) return { address: addr, status: 'no_mandate' };
+    // Rules signed inside a partner's app are for checking only. The owner did not ask for an agent.
+    if (rec.checkOnly) return { address: addr, status: 'check_only' };
     const save = async (patch) => {
       const next = { ...prev, address: addr, at: now, marketOpen, ...patch };
       await setJ(agentKey(addr), next);
